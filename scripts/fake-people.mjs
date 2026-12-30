@@ -1,0 +1,87 @@
+// The people on a pretended server, and its rules: the same operations and
+// codes as `quarantine panel api`, on a list in memory.
+const APPS = [
+  { app: 'billing', title: 'Billing', open: false, note: '', roles: [{ key: 'billing:access', title: 'Use Billing' }, { key: 'billing:admin', title: 'Administrator' }] },
+  { app: 'portal', title: 'Client portal', open: true, note: '', roles: [{ key: 'portal:staff', title: 'Staff' }] },
+  { app: 'panel', title: 'Panel', open: false, note: '', roles: [{ key: 'panel:admin', title: 'Administrator' }] },
+  { app: 'vpn', title: 'VPN', open: false, note: 'Taking the role away does not remove devices already set up. Do that in the VPN\'s own page.', roles: [{ key: 'vpn:access', title: 'Connect' }] },
+];
+export const OPERATIONS = ['status', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set'];
+
+export function demoPeople() {
+  let id = 0;
+  const person = (name, email, over = {}) => ({
+    user_id: String(++id), email, email_verified: true, name, state: 'active', team: true, zitadel_admin: false, shared_email: false, roles: [], ...over,
+  });
+  const role = (app, key) => ({ app, role: `${app}:${key}` });
+  const people = [
+    person('Alice Moreau', 'alice@qualisoft.example', { roles: [role('panel', 'admin'), role('billing', 'admin')] }),
+    person('Zitadel Admin', 'admin@qualisoft.example', { zitadel_admin: true }),
+    person('Ben Okafor', 'ben@qualisoft.example', { roles: [role('billing', 'access'), role('vpn', 'access')] }),
+    person('Chloé D\'Amico', 'chloe@qualisoft.example', { roles: [role('portal', 'staff')] }),
+    person('Dario Conti', 'dario@qualisoft.example', { state: 'initial', email_verified: false }),
+    person('Emma Lind', 'shared@qualisoft.example', { shared_email: true }),
+    person('E. Lind', 'shared@qualisoft.example', { shared_email: true }),
+    person('Farid Haddad', 'farid@client.example', { team: false }),
+    person('Greta Olsen', 'greta@client.example', { team: false, roles: [role('billing', 'access')] }),
+  ];
+  return { people, apps: structuredClone(APPS), signup: { open: true, switchable: true }, mail: true, delay: 0, done: new Map(), asked: [], nextId: () => String(++id) };
+}
+
+const ok = (result = {}) => ({ ok: true, result });
+const no = (code) => ({ ok: false, code, error: 'refused' });
+
+export async function answerPeople(world, access, request) {
+  const { op, id, args } = request;
+  world.asked.push(request);
+  if (op === 'people.list') {
+    const found = world.people.filter((p) => p.team === (args.group === 'team') && `${p.name}\n${p.email}`.toLowerCase().includes(args.search.toLowerCase()))
+      .sort((a, b) => (a.email < b.email ? -1 : 1));
+    return ok({ total: found.length, people: found.slice(args.offset, args.offset + args.limit) });
+  }
+  if (op === 'people.apps') return ok({ apps: world.apps });
+  if (op === 'signup.get') return ok(world.signup);
+  if (access === 'view') return no('not_allowed');
+  // Each change once: the same id gets the same reply.
+  if (!world.done.has(id)) {
+    world.done.set(id, (async () => {
+      await new Promise((resolve) => setTimeout(resolve, world.delay));
+      return change(world, op, args);
+    })());
+  }
+  return world.done.get(id);
+}
+
+function change(world, op, args) {
+  if (op === 'signup.set') {
+    if (!world.signup.switchable) return no('not_switchable');
+    world.signup.open = args.open;
+    return ok(world.signup);
+  }
+  const known = ({ app, role }) => world.apps.some((a) => a.app === app && a.roles.some((r) => r.key === role));
+  if (op === 'person.add') {
+    if (args.roles.some(({ role }) => role === 'panel:admin')) return no('panel_admin');
+    if (world.people.some((p) => p.email === args.email)) return no('exists');
+    if (!args.roles.every(known)) return no('unknown_role');
+    const user_id = world.nextId();
+    world.people.push({ user_id, email: args.email, email_verified: false, name: `${args.given_name} ${args.family_name}`, state: 'initial', team: true, zitadel_admin: false, shared_email: false, roles: args.roles });
+    return ok({ user_id, email_sent: world.mail, roles_failed: [] });
+  }
+  const person = world.people.find((p) => p.user_id === args.user_id);
+  if (!person || person.email !== args.email) return no('changed');
+  if (person.shared_email) return no('shared_email');
+  const { app, role } = args;
+  if (op === 'person.grant' || op === 'person.revoke') {
+    if (role === 'panel:admin') return no('panel_admin');
+    if (!known({ app, role })) return no('unknown_role');
+    person.roles = person.roles.filter((r) => r.role !== role);
+    if (op === 'person.grant') person.roles.push({ app, role });
+    return ok();
+  }
+  if (person.zitadel_admin) return no('zitadel_admin');
+  if (op === 'person.invite') return !world.mail ? no('email_failed') : person.state === 'initial' ? ok() : no('has_password');
+  if (!person.team) return no('customer');
+  if (person.roles.some((r) => r.role === 'panel:admin')) return no('panel_admin');
+  world.people = world.people.filter((p) => p !== person);
+  return ok();
+}

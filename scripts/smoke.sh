@@ -71,6 +71,8 @@ done
 
 check "the panel gets the status, with the token" \
   wait_for "$NAME-panel" "POST /agent/v1/status token=true dev components=3"
+check "a request goes round" wait_for "$NAME-panel" "result 0b6e2c1a-1111-4222-8333-444455557777 ok=true people=7"
+check "and nobody's name is in the agent's log" test "$(logs "$NAME-agent" | grep -ci 'qualisoft\|alice')" = 0
 docker rm -f "$NAME-host" >/dev/null
 check "without the server's answer it says so" wait_for "$NAME-panel" "token=true status_unavailable" 15
 check "the problem is in the agent's log" wait_for "$NAME-agent" "could not read the status"
@@ -89,6 +91,7 @@ check "the panel answers /healthz" get /healthz 200
 check "its tables are there" docker exec "$NAME-db" psql -U postgres -tAc 'SELECT 1 FROM servers'
 check "no login: no data" get /api/state 401
 check "no login: the page says so" get / 200
+check "no token: no work for an agent" get /agent/v1/next 401
 # Other apps' logins can put 30 KB of cookies on every address of the domain.
 check "a browser with many cookies gets in" \
   docker exec "$NAME-web" sh -c 'wget -O /dev/null --header "Cookie: x=$(head -c 40000 /dev/zero | tr "\0" a)" http://127.0.0.1:8080/'
