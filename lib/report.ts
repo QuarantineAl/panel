@@ -28,6 +28,10 @@ const component = z.object({
   wanted: z.boolean(),
   always_on: z.boolean(),
   version: text,
+  // Since platform 1.31.0. Why it can't be changed here; '' when it can.
+  lock: z.enum(['', 'always', 'platform', 'own', 'bucket']).catch('platform'),
+  default_version: text.default(''),
+  start_note: text.default(''),
   url: z.union([z.literal(''), z.url({ protocol: /^https$/, hostname: z.regexes.domain }).max(500)]),
   needs: z.array(name).max(50),
   services: z.array(text).max(50).default([]), // what should run

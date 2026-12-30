@@ -6,8 +6,12 @@ const APPS = [
   { app: 'panel', title: 'Panel', open: false, note: '', roles: [{ key: 'panel:admin', title: 'Administrator' }] },
   { app: 'vpn', title: 'VPN', open: false, note: 'Taking the role away does not remove devices already set up. Do that in the VPN\'s own page.', roles: [{ key: 'vpn:access', title: 'Connect' }] },
 ];
-export const OPERATIONS = ['status', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set'];
+export const OPERATIONS = ['status', 'deploy.pending', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set'];
 
+const PENDING = {
+  base: '1'.repeat(40), head: '2'.repeat(40), more: false,
+  commits: [{ sha: '2'.repeat(40), title: 'Run billing 3.4.0 on prod (#214)' }, { sha: '3'.repeat(40), title: 'Send the backup alerts to Telegram (#212)' }],
+};
 export function demoPeople() {
   let id = 0;
   const person = (name, email, over = {}) => ({
@@ -25,7 +29,7 @@ export function demoPeople() {
     person('Farid Haddad', 'farid@client.example', { team: false }),
     person('Greta Olsen', 'greta@client.example', { team: false, roles: [role('billing', 'access')] }),
   ];
-  return { people, apps: structuredClone(APPS), signup: { open: true, switchable: true }, mail: true, delay: 0, done: new Map(), asked: [], nextId: () => String(++id) };
+  return { people, apps: structuredClone(APPS), signup: { open: true, switchable: true }, mail: true, delay: 0, pending: PENDING, done: new Map(), asked: [], nextId: () => String(++id) };
 }
 
 const ok = (result = {}) => ({ ok: true, result });
@@ -41,6 +45,7 @@ export async function answerPeople(world, access, request) {
   }
   if (op === 'people.apps') return ok({ apps: world.apps });
   if (op === 'signup.get') return ok(world.signup);
+  if (op === 'deploy.pending') return world.pending ? ok(world.pending) : no('internal');
   if (access === 'view') return no('not_allowed');
   // Each change once: the same id gets the same reply.
   if (!world.done.has(id)) {

@@ -1,21 +1,22 @@
 'use client';
 import { ChevronRight, X } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { usedBy } from '../lib/confirm.ts';
 import { LABELS } from '../lib/state.ts';
 import type { NodeView, ServerState } from '../lib/view.ts';
-import { Command } from './Copy.tsx';
+import { ComponentChange, doing } from './ComponentChange.tsx';
 import { Tile } from './icons.tsx';
 import { isBad } from './labels.ts';
 import { span } from './time.ts';
+import type { Job } from './useComponentChange.ts';
 
-type Props = { server: ServerState; current: boolean; now: number; onSelect(name: string | null): void };
+type Props = { server: ServerState; current: boolean; now: number; onSelect(name: string | null): void; job: Job | null; refresh(): Promise<void> };
 
 // One component.
-export function Details({ server, current, now, onSelect, name }: Props & { name: string }) {
+export function Details({ server, current, now, onSelect, job, refresh, name }: Props & { name: string }) {
   const c = server.components.find((one) => one.name === name)!;
-  const on = server.components.filter(({ state }) => state !== 'off');
   const titled = (names: string[]) => names.map((n) => server.components.find((one) => one.name === n)).filter((one) => one !== undefined);
-  const usedBy = on.filter(({ needs }) => needs.includes(c.name));
+  const users = usedBy(c.name, server.components);
   const chips = (list: NodeView[]) => list.map((one) => <button className="chip" key={one.name} onClick={() => onSelect(one.name)}>{one.title}</button>);
   return (
     <div className="insp">
@@ -30,10 +31,10 @@ export function Details({ server, current, now, onSelect, name }: Props & { name
       {c.why.length > 0 && <ul className="why">{c.why.map((line) => <li key={line}>{line}</li>)}</ul>}
       {c.summary && <p className="about">{c.summary}</p>}
       <dl className="facts">
-        {c.url && c.state !== 'off' && <Fact name="Address"><a href={c.url} target="_blank" rel="noreferrer">{new URL(c.url).hostname}</a></Fact>}
-        <Fact name="Version">{c.version || "The platform's own"}</Fact>
+        {c.url && <Fact name="Address">{c.state === 'off' ? new URL(c.url).hostname : <a href={c.url} target="_blank" rel="noreferrer">{new URL(c.url).hostname}</a>}</Fact>}
+        <Fact name="Version">{c.version || (c.default_version ? `${c.default_version}, the default` : "The platform's own")}</Fact>
         {c.needs.length > 0 && <Fact name="Needs">{chips(titled(c.needs))}</Fact>}
-        {usedBy.length > 0 && <Fact name="Used by">{chips(usedBy)}</Fact>}
+        {users.length > 0 && <Fact name="Used by">{chips(users)}</Fact>}
         {c.containers.length > 0 && (
           <Fact name="Containers">
             {c.containers.map((one, i) => (
@@ -45,32 +46,13 @@ export function Details({ server, current, now, onSelect, name }: Props & { name
           </Fact>
         )}
       </dl>
-      <Change c={c} />
+      {c.state === 'off' && server.host && <Meter name={`Memory on ${server.environment}`} total={server.host.memory_total} free={server.host.memory_available} />}
+      <ComponentChange server={server} current={current} now={now} c={c} job={job} refresh={refresh} onSelect={onSelect} />
     </div>
   );
 }
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => <><dt>{name}</dt><dd>{children}</dd></>;
-
-// The panel only looks. This is how to change it on the server.
-const BUILT_IN: Record<string, ReactNode> = {
-  signoz: <>Set <code>observability</code> in the environment&apos;s <code>manifest.yaml</code>.</>,
-  vpn: <>Set <code>vpn</code> in the environment&apos;s <code>manifest.yaml</code>.</>,
-  runner: <>Set it up with <code>quarantine runner configure</code>.</>,
-};
-function Change({ c }: { c: NodeView }) {
-  if (c.always_on) return <div className="act"><h3>Always on</h3><p>The platform can&apos;t run without it.</p></div>;
-  if (Object.hasOwn(BUILT_IN, c.name)) return <div className="act"><h3>To change it</h3><p>{BUILT_IN[c.name]}</p></div>;
-  return (
-    <div className="act">
-      {c.state === 'off'
-        ? <><h3>To turn it on</h3><Command text={`quarantine app add ${c.name}`} /></>
-        : <><h3>To turn it off</h3><p>Its data is kept.</p><Command text={`quarantine app remove ${c.name}`} />
-          <h3>To change its version</h3><Command text={`quarantine app add ${c.name} --version <version>`} /></>}
-      <p>This changes <code>manifest.yaml</code>. Commit it, then deploy.</p>
-    </div>
-  );
-}
 
 const gb = (bytes: number) => (bytes / 1e9).toFixed(bytes < 1e10 ? 1 : 0);
 function Meter({ name, total, free }: { name: string; total: number; free: number }) {
@@ -85,10 +67,20 @@ function Meter({ name, total, free }: { name: string; total: number; free: numbe
 }
 
 // The server itself, while no component is chosen.
-export function Overview({ server, current, now, onSelect }: Props) {
+export function Overview({ server, current, now, onSelect, job }: Props) {
+  const change = job?.change?.result === null ? job.change : null;
   const bad = current ? server.components.filter(isBad) : [];
   return (
     <>
+      {change && (
+        <div className="sec">
+          <h3>Changing now</h3>
+          <button className="issue" onClick={() => onSelect(change.app)}>
+            <span>{server.components.find(({ name }) => name === change.app)?.title ?? change.app}<small>{doing(change)}</small></span>
+            <ChevronRight className="i" aria-hidden />
+          </button>
+        </div>
+      )}
       {bad.length > 0 && (
         <div className="sec">
           <h3>Needs attention</h3>

@@ -2,14 +2,17 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 import { newJoinCode, removeServer } from '../app/servers/actions.ts';
+import type { Connection } from '../lib/github.ts';
 import { Bar } from './Bar.tsx';
 import { Command } from './Copy.tsx';
+import { GitHub } from './GitHub.tsx';
 import { span } from './time.ts';
 
-type Server = { id: string; environment: string; domain: string; reachable: boolean; lastSeenAt: string | null };
-type Props = { servers: Server[]; now: string; panelUrl: string; org: string; logo: string | null; wanted?: string };
+type Server = { id: string; environment: string; domain: string; reachable: boolean; lastSeenAt: string | null; access: 'view' | 'people' | 'manage' | null };
+const MAY = { view: 'The panel only looks', people: 'The panel may manage people', manage: 'The panel may manage people and components' };
+type Props = { github: Connection; problem?: string; servers: Server[]; now: string; panelUrl: string; org: string; logo: string | null; wanted?: string };
 
-export function Servers({ servers, now, panelUrl, org, logo, wanted }: Props) {
+export function Servers({ servers, now, panelUrl, org, logo, wanted, github, problem }: Props) {
   const [code, setCode] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -35,7 +38,7 @@ export function Servers({ servers, now, panelUrl, org, logo, wanted }: Props) {
           {servers.map((server) => (
             <li key={server.id}>
               <span className={`dot ${server.reachable ? '' : 'gone'}`} />
-              <span className="grow"><b>{server.environment}</b><small>{server.domain}</small></span>
+              <span className="grow"><b>{server.environment}</b><small>{server.domain}{server.access && `. ${MAY[server.access]}.`}</small></span>
               <span className="mute">{server.lastSeenAt ? `Last seen ${span(server.lastSeenAt, Date.parse(now))} ago` : 'Not seen yet'}</span>
               {removing === server.id ? (
                 <span className="confirm">
@@ -62,6 +65,7 @@ export function Servers({ servers, now, panelUrl, org, logo, wanted }: Props) {
             </>
           )}
         </section>
+        <GitHub github={github} problem={problem} />
       </main>
     </>
   );

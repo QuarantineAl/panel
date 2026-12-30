@@ -1,0 +1,137 @@
+// Changing components for real: browser, panel, agents and database. Only the
+// login, GitHub and the servers behind the agents are pretended.
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { startDev } from '../scripts/dev.mjs';
+
+let dev: Awaited<ReturnType<typeof startDev>>;
+const problems: string[] = [];
+test.describe.configure({ mode: 'serial' }); // the first one connects
+test.beforeAll(async () => { dev = await startDev({ port: 4500 + 10 * test.info().parallelIndex }); dev.servers.prod.report.access = 'manage'; });
+test.afterAll(() => dev?.stop());
+test.beforeEach(({ page }) => {
+  Object.assign(dev.github, { fail: null, unsaved: false, stepMs: 0, auto: true });
+  problems.length = 0;
+  page.on('pageerror', (error) => problems.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') problems.push(message.text()); });
+});
+const SLOW = { timeout: 20_000 };
+const side = (page: Page) => page.getByRole('complementary');
+const press = (page: Page, name: string | RegExp) => side(page).getByRole('button', { name, exact: typeof name === 'string' }).click();
+async function open(page: Page, app: string, server = 'dev') {
+  await page.goto(`${dev.url}/?server=${server}`);
+  await expect(page.locator(`[data-node="${app}"]`)).toBeVisible(SLOW);
+  await page.locator(`[data-node="${app}"]`).click();
+}
+const axe = async (page: Page) => {
+  // The map draws itself first. The turning circle never ends.
+  await page.waitForFunction(() => document.getAnimations().every((one) => one.effect?.getTiming().iterations === Infinity || one.playState !== 'running'));
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(({ id, nodes }) => `${id} ${nodes[0].html}`)).toEqual([]);
+};
+
+test('connects GitHub, which is asked for no right to write', async ({ page }) => {
+  await open(page, 'listmonk');
+  await expect(side(page)).toContainText('quarantine app remove listmonk', SLOW);
+  await side(page).getByRole('link', { name: 'connect GitHub' }).click();
+  await page.getByLabel('Your organization on GitHub').fill('QualiSoft');
+  await axe(page);
+  await page.getByRole('button', { name: 'Connect GitHub' }).click();
+  await expect(page.getByText('Connected to QualiSoft/platform')).toBeVisible(SLOW);
+  expect(dev.github.manifest.default_permissions).toEqual({ actions: 'write', metadata: 'read' });
+  expect(problems).toEqual([]);
+});
+
+test('turns an app on: the steps, the map and the history', async ({ page }) => {
+  Object.assign(dev.github, { stepMs: 1_500, unsaved: true });
+  await open(page, 'portainer');
+  await expect(side(page)).toContainText('the first visitor chooses its admin password', SLOW);
+  await expect(side(page)).toContainText('2.4.0, the default');
+  await press(page, 'Turn on');
+  await expect(side(page).getByRole('heading', { name: 'Turning on' })).toBeVisible(SLOW);
+  await expect(side(page)).toContainText('dev agrees', SLOW);
+  await axe(page);
+  await expect(side(page).getByRole('heading', { name: 'Turned on' })).toBeVisible(SLOW);
+  await expect(page.locator('[data-node="portainer"]')).toHaveAttribute('data-s', 'running', SLOW);
+  await page.getByRole('link', { name: 'History' }).click();
+  await expect(page.getByRole('listitem').first()).toContainText('Turned on Portainer');
+  expect(problems).toEqual([]);
+});
+
+test('turning off asks first; a version can go back to the default', async ({ page }) => {
+  await open(page, 'uptime-kuma');
+  await press(page, 'Change version…');
+  await side(page).getByLabel('Version').fill('not a version');
+  await expect(side(page).getByRole('button', { name: 'Change the version' })).toBeDisabled();
+  await side(page).getByLabel('Version').fill('2.5.0');
+  await axe(page);
+  await press(page, 'Change the version');
+  await expect(side(page).getByRole('heading', { name: 'Version changed' })).toBeVisible(SLOW);
+  await expect(side(page).locator('.facts')).toContainText('2.5.0', SLOW);
+  await press(page, 'Turn off…');
+  await expect(side(page)).toContainText('Its data, roles and secrets stay');
+  await press(page, 'Turn off on dev');
+  await expect(side(page).getByRole('heading', { name: 'Turned off' })).toBeVisible(SLOW);
+  expect(problems).toEqual([]);
+});
+
+test('a deploy that fails: why, and undo', async ({ page }) => {
+  Object.assign(dev.github, { fail: 'deploy', error: 'ERROR: searxng is not healthy after 120 s' });
+  await open(page, 'searxng');
+  await press(page, 'Turn off…');
+  await press(page, 'Turn off on dev');
+  await expect(side(page).getByRole('alert')).toHaveText('searxng is not healthy after 120 s', SLOW);
+  await expect(side(page)).toContainText('dev runs what it ran before, but git has the change');
+  await axe(page);
+  await page.reload();
+  await page.locator('[data-node="searxng"]').click();
+  dev.github.fail = null;
+  await press(page, 'Undo');
+  await expect(side(page).getByRole('heading', { name: 'Turned on' })).toBeVisible(SLOW);
+  expect(problems).toEqual([]);
+});
+
+test('prod: shows what comes along, and wants its name', async ({ page }) => {
+  await open(page, 'n8n', 'prod');
+  await press(page, 'Turn off…');
+  await expect(side(page)).toContainText('Send the backup alerts to Telegram (#212)', SLOW);
+  const go = side(page).getByRole('button', { name: 'Turn off on prod' });
+  await expect(go).toBeDisabled();
+  await side(page).getByLabel(/^Type/).fill('prod');
+  await axe(page);
+  await go.click();
+  await expect(side(page).getByRole('heading', { name: 'Turned off' })).toBeVisible(SLOW);
+  expect([...dev.github.runs.values()].at(-1).inputs).toMatchObject({ environment: 'prod', expect: '2'.repeat(40) });
+  // Without the list, nothing can start.
+  dev.servers.prod.world.pending = null;
+  await open(page, 'listmonk', 'prod');
+  await press(page, 'Turn on…');
+  await side(page).getByLabel(/^Type/).fill('prod');
+  await expect(side(page).getByRole('alert')).toContainText("can't be read", SLOW);
+  await expect(side(page).getByRole('button', { name: 'Turn on on prod' })).toBeDisabled();
+  expect(problems).toEqual([]);
+});
+
+test('waiting for a runner that is off: it can be stopped', async ({ page }) => {
+  dev.github.auto = false;
+  await open(page, 'notify');
+  await press(page, 'Turn off…');
+  await press(page, 'Turn off on dev');
+  await expect(side(page)).toContainText("Waiting for dev's runner", SLOW);
+  await page.keyboard.press('Escape');
+  await expect(side(page)).toContainText('Changing now');
+  await press(page, /^Notify/);
+  await press(page, 'Stop it');
+  await expect(side(page)).toContainText('It was stopped.', SLOW);
+  await expect(side(page)).toContainText('Nothing was changed.');
+  expect(problems).toEqual([]);
+});
+
+test("what the page can't change says why", async ({ page }) => {
+  await open(page, 'billing');
+  await expect(side(page)).toContainText('One of your own apps', SLOW);
+  await page.locator('[data-node="postgres"]').click();
+  await expect(side(page)).toContainText("The platform can't run without it");
+  await page.locator('[data-node="garage"]').click();
+  await expect(side(page)).toContainText("It can't be turned off while an app keeps files in it", SLOW);
+  await expect(side(page).getByRole('button', { name: 'Turn off…' })).toHaveCount(0);
+});

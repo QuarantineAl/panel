@@ -4,12 +4,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Door } from '../components/Door.tsx';
 import { Panel } from '../components/Panel.tsx';
 import { Servers } from '../components/Servers.tsx';
+import type { Connection } from '../lib/github.ts';
 import type { ServerView } from '../lib/servers.ts';
 import { stateView, type StateView } from '../lib/view.ts';
 import { component, container, NOW, report } from './helpers/report.ts';
 
-const actions = vi.hoisted(() => ({ newJoinCode: vi.fn(), removeServer: vi.fn() }));
+const actions = vi.hoisted(() => ({ newJoinCode: vi.fn(), removeServer: vi.fn(), connectGitHub: vi.fn(), checkGitHub: vi.fn(), disconnectGitHub: vi.fn() }));
 vi.mock('../app/servers/actions.ts', () => actions);
+const components = vi.hoisted(() => ({ changeComponent: vi.fn(), stop: vi.fn(), repeat: vi.fn() }));
+vi.mock('../app/components/actions.ts', () => components);
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 
@@ -156,7 +159,8 @@ describe('staying up to date', () => {
 });
 
 describe('servers page', () => {
-  const page = (servers: object[] = []) => render(<Servers servers={servers as never} now={NOW.toISOString()} panelUrl="https://panel.example.test" org="Example" logo={null} />);
+  const NOT_YET: Connection = { state: 'none', repository: null, installUrl: null, possible: true };
+  const page = (servers: object[] = [], github = NOT_YET, problem?: string) => render(<Servers github={github} problem={problem} servers={servers as never} now={NOW.toISOString()} panelUrl="https://panel.example.test" org="Example" logo={null} />);
   test('makes a code, with the exact commands', async () => {
     actions.newJoinCode.mockResolvedValue('ABCD-EFGH-JKLM-NPQR');
     page();

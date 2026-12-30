@@ -259,3 +259,26 @@ nav a[aria-current] { color: var(--ink); background: var(--soft); }
   .wall{padding-left:12px;padding-right:12px}.node{padding:9px 8px;gap:8px}.tile{width:30px;height:30px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation:none!important}.node[data-s=starting] .tile::after{border-color:var(--accent)}}
+
+/* changing a component */
+.steps { display: grid; gap: 10px; margin: 12px 0 14px; }
+.steps li { display: flex; align-items: center; gap: 10px; color: var(--mute); }
+.steps li .mute { margin-left: auto; font-variant-numeric: tabular-nums; }
+.steps [data-s=running], .steps [data-s=done] { color: var(--ink); }
+.steps [data-s=done] .i { color: var(--success); }
+.steps [data-s=failed], .steps [data-s=failed] .i { color: var(--danger); }
+.steps [data-s=running] .i { color: var(--accent); animation: turn 1.1s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .steps [data-s=running] .i { animation: none; } }
+.act p.why { color: var(--danger); font-weight: 500; }
+.act p.warn { color: var(--warning); font-weight: 500; }
+.act p.after { margin: 14px 0 0; }
+.act a, .add a:not(.btn) { color: var(--accent); text-underline-offset: 3px; }
+.ended { margin-bottom: 14px; }
+.ended h3 .mute { font-weight: 400; }
+.ended details { margin-bottom: 14px; } .ended summary { cursor: pointer; }
+.ended pre { margin: 8px 0 0; padding: 10px 12px; max-height: 260px; overflow: auto; border-radius: 8px; background: var(--soft); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.along { display: grid; gap: 6px; margin-top: 8px; max-height: 220px; overflow: auto; font-size: 13px; overflow-wrap: anywhere; }
+.along code { color: var(--mute); }
+.add form.row { align-items: end; } .add form .field { margin-top: 4px; }
+.add .sub + .row, .add .row + .sub { margin-top: 14px; }

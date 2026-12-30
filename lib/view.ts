@@ -5,7 +5,7 @@ import type { ServerView } from './servers.ts';
 import type { Component, Report } from './report.ts';
 import { explain, problem, summarize, type NodeState } from './state.ts';
 
-export type NodeView = Pick<Component, 'name' | 'title' | 'summary' | 'category' | 'always_on' | 'version' | 'url' | 'needs'> & {
+export type NodeView = Pick<Component, 'name' | 'title' | 'summary' | 'category' | 'always_on' | 'version' | 'url' | 'needs' | 'lock' | 'default_version' | 'start_note'> & {
   state: NodeState;
   why: string[];
   since: string | null;
@@ -54,6 +54,7 @@ function serverState({ report, reportedAt, since, runnerLastUp, ...server }: Ser
     components: uniqueByName(report?.components ?? []).map((c) => ({
       name: c.name, title: c.title, summary: c.summary, category: c.category,
       always_on: c.always_on, version: c.version, url: c.url, needs: c.needs,
+      lock: c.lock, default_version: c.default_version, start_note: c.start_note,
       ...explain(c, at, runnerLastUp),
       since: since[c.name]?.toISOString() ?? null,
       containers: c.containers.map((one) => ({ service: one.service, bad: problem(one) !== null, running: one.state === 'running' })),
@@ -64,7 +65,7 @@ function serverState({ report, reportedAt, since, runnerLastUp, ...server }: Ser
 const uniqueByName = (list: Component[]) => [...new Map(list.map((c) => [c.name, c])).values()];
 
 export type HistoryEntry = Pick<Entry, 'id' | 'actor' | 'action' | 'server' | 'target' | 'result'> & {
-  at: string; detail: { app?: string; role?: string; open?: boolean; roles?: { app: string; role: string }[] };
+  at: string; detail: { app?: string; role?: string; open?: boolean; version?: string; roles?: { app: string; role: string }[] };
 };
-export const historyView = (entries: Entry[]): HistoryEntry[] => entries.map(({ at, detail: { app, role, open, roles }, ...entry }) => (
-  { ...entry, at: at.toISOString(), detail: { app, role, open, roles } as HistoryEntry['detail'] }));
+export const historyView = (entries: Entry[]): HistoryEntry[] => entries.map(({ at, detail: { app, role, open, roles, version }, ...entry }) => (
+  { ...entry, at: at.toISOString(), detail: { app, role, open, roles, version } as HistoryEntry['detail'] }));

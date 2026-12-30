@@ -4,7 +4,7 @@ import type { HistoryEntry } from '../lib/view.ts';
 import { Bar, Choices } from './Bar.tsx';
 import { keyOf, nameOf, useServerChoice } from './ServerChoice.tsx';
 import { span } from './time.ts';
-import { why } from './why.tsx';
+import { why, whyComponent } from './why.tsx';
 
 type Server = { id: string; environment: string; domain: string };
 type Props = { servers: Server[]; initial: HistoryEntry[]; pageSize: number; now: string; org: string; logo: string | null; wanted?: string };
@@ -14,6 +14,7 @@ function words({ action, target, server, detail }: HistoryEntry): [string, strin
   const who = target ?? 'someone';
   const role = `${detail.role} in ${detail.app}`;
   const roles = detail.roles?.length ? ` with ${detail.roles.map((one) => one.role).join(', ')}` : '';
+  const version = detail.version || "the platform's default version";
   const sentences: Record<string, [string, string]> = {
     'person.add': [`Added ${who}${roles}`, `Add ${who}${roles}`],
     'person.invite': [`Sent ${who} the email again`, `Send ${who} the email again`],
@@ -21,6 +22,13 @@ function words({ action, target, server, detail }: HistoryEntry): [string, strin
     'person.revoke': [`Took ${role} from ${who}`, `Take ${role} from ${who}`],
     'person.remove': [`Removed ${who}`, `Remove ${who}`],
     'signup.set': detail.open ? ['Opened sign-up', 'Open sign-up'] : ['Closed sign-up', 'Close sign-up'],
+    'component.on': [`Turned on ${detail.app}`, `Turn on ${detail.app}`],
+    'component.off': [`Turned off ${detail.app}`, `Turn off ${detail.app}`],
+    'component.version': [`Changed ${detail.app} to ${version}`, `Change ${detail.app} to ${version}`],
+    'component.again': [`Tried ${detail.app} again`, `Try ${detail.app} again`],
+    'github.create': ['Created the app on GitHub', 'Create the app on GitHub'],
+    'github.connect': [`Connected GitHub to ${detail.app}`, `Connect GitHub to ${detail.app}`],
+    'github.disconnect': ['Disconnected GitHub', 'Disconnect GitHub'],
     'join_code.create': ['Made a join code', 'Make a join code'],
     'server.join': ['Joined the server to the panel', 'Join the server'],
     'server.remove': ['Removed the server from the panel', 'Remove the server'],
@@ -80,10 +88,11 @@ export function History({ servers, initial, pageSize, now, org, logo, wanted }: 
                 <li key={entry.id}>
                   <div className="grow">
                     <b>{result === 'done' ? done : tried}</b>
-                    {result === null ? <span className="pill starting">Waiting for the server</span>
+                    {result === null ? <span className="pill starting">{entry.action.startsWith('component.') ? 'Still going' : 'Waiting for the server'}</span>
+                      : result === 'replaced' ? <span className="pill">Left to a newer deploy</span>
                       : result === 'unconfirmed' ? <span className="pill unexpected">Can&apos;t tell whether it worked</span>
                       : result !== 'done' && <span className="pill attention">Not done</span>}
-                    {result && result !== 'done' && result !== 'unconfirmed' && <small>{why(result, entry.target ?? undefined)}</small>}
+                    {result && result !== 'done' && result !== 'unconfirmed' && <small>{entry.action.startsWith('component.') ? whyComponent(result) : why(result, entry.target ?? undefined)}</small>}
                     <small>{entry.actor ?? 'Someone'}{entry.server && ` on ${entry.server}`}</small>
                   </div>
                   <time dateTime={entry.at}>{span(entry.at, Date.parse(now))} ago<small>{utc(entry.at)}</small></time>

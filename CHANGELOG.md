@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Turn an app of the platform on or off from the map, or change its version. The page follows it step by step; when it fails it shows why, with Undo and Try again.
+- On prod it first lists everything else that is merged and goes along, and you type `prod` to start.
+- The changes go through your own GitHub repository. Connect it once on the Servers page: the panel can start your workflows there, and can't write files.
+- The history has these changes too.
+- Needs platform 1.31.0 on the panel's own server and on each server you want to change, the level `manage` there (`quarantine panel access manage`), and a new workflow in your repository. See [Change components](https://github.com/QuarantineAl/platform/blob/main/docs/site/guides/panel.md#change-components).
+
 ## 0.3.0
 
 - New page People: who can sign in on a server, and their roles in every app. Search by name or email.

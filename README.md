@@ -5,8 +5,8 @@ A web page that shows everything on an organization's
 
 It draws each server as a map: what runs, what needs attention, what is off.
 It also shows the people who can sign in there and their roles. Where a server
-allows it, you can add and remove people and change their roles. Every change
-is in the history.
+allows it, you can add and remove people, change their roles, and turn apps on
+and off. Every change is in the history.
 
 To use it, follow
 [The panel](https://github.com/QuarantineAl/platform/blob/main/docs/site/guides/panel.md)
@@ -34,6 +34,7 @@ are in the platform's `lib/panel.sh` and `lib/people.sh`.
 | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD` | Postgres |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_PROJECT_ID` | who may have made a login token, and for whom |
 | `PANEL_URL` | its own address, shown in the join command |
+| `PANEL_ENCRYPTION_KEY` | 32 characters or more. Encrypts the key of the panel's app on GitHub in the database. Without it, GitHub can't be connected |
 | `PANEL_ORG_TITLE`, `PANEL_ORG_LOGO_URL` | the name and logo on the page (optional) |
 
 A login proxy (oauth2-proxy) must stand in front of it and send the person's
@@ -69,6 +70,16 @@ reply to `POST <panel>/agent/v1/result`. The operations are listed in
 [lib/messages.ts](lib/messages.ts). Names and emails of people are only passed
 on: the panel doesn't store or log them, except the email of someone who was
 changed, which stays in the history for 12 months.
+
+## How components change
+
+The panel never writes to git. It has an app on GitHub, made on the Servers
+page, that may start workflows and read them. A change starts `change.yml` in
+the organization's repository; the platform's `change-component.yml` does the
+rest: ask the server, write git, deploy, save new secrets. The panel follows
+the run ([lib/components.ts](lib/components.ts)) and keeps only its number, so
+a restart loses nothing. In the demo and the tests, `scripts/fake-github.mjs`
+is GitHub.
 
 ## Work on it
 

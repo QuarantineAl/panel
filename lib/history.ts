@@ -27,7 +27,9 @@ export async function listHistory(db: Db, { server, before, limit }: { server?: 
 }
 
 // A change the last run of the panel was waiting for: nobody waits any more.
-// Its server may still answer, and then the entry says so.
-export const closeOpenEntries = (db: Db) => db.query("UPDATE audit_log SET result = 'unconfirmed' WHERE operation_id IS NOT NULL AND result IS NULL", []);
+// Its server may still answer, and then the entry says so. Changes of
+// components go on without the panel, on GitHub.
+export const closeOpenEntries = (db: Db) =>
+  db.query("UPDATE audit_log SET result = 'unconfirmed' WHERE operation_id IS NOT NULL AND result IS NULL AND action NOT LIKE 'component.%'", []);
 
 export const forgetOldEntries = (db: Db, now: Date) => db.query("DELETE FROM audit_log WHERE at < $1::timestamptz - interval '12 months'", [now]);

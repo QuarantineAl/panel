@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 
 export const PEOPLE_SINCE = '1.29.0'; // the platform's first release that shows people
+const COMPONENTS_SINCE = '1.31.0'; // and that lets a panel change components
 
 const WHY: Record<string, string> = {
   expired: 'The server got this too late, so it did nothing. Try again.',
@@ -30,6 +31,28 @@ export function why(code: string, email = '<email>'): ReactNode {
   if (code === 'not_allowed') return <>This server doesn&apos;t allow changes from the panel. On the server, as root: <code>quarantine panel access people</code></>;
   if (code === 'panel_admin') return <>Panel admins are managed on the server, with <code>quarantine user</code>.</>;
   if (code === 'email_failed') return <>No email went out. On the server: <code>quarantine user invite {email}</code></>;
-  if (code === 'too_old') return <>This server needs platform {PEOPLE_SINCE} or newer. <a href="https://quarantine.al/docs" target="_blank" rel="noreferrer">How to update it</a></>;
+  if (code === 'too_old') return <>This server needs platform {PEOPLE_SINCE} or newer. <a href="https://github.com/QuarantineAl/platform/blob/main/docs/site/cli/core.md" target="_blank" rel="noreferrer">How to update it</a></>;
   return Object.hasOwn(WHY, code) ? WHY[code] : 'Something went wrong on the server. Its log says why.';
+}
+
+// The same for turning components on and off.
+const WHY_COMPONENT: Record<string, string> = {
+  changed: 'This was changed in the meantime, so nothing was done. Look at it again.',
+  locked: 'This can\'t be changed from the panel.',
+  bad_version: 'That is not a version.',
+  failed: 'It failed. The log on GitHub says why.',
+  cancelled: 'It was stopped.',
+  no_runner: 'The server\'s runner did not pick it up within 15 minutes, so it was dropped. Nothing was changed.',
+  not_started: 'GitHub did not start it. Nothing was changed.',
+  replaced: 'It is in git. Either a newer deploy took its place and brings it in a moment, or someone cancelled it on GitHub.',
+  unfinished: 'Another change is in git, but not on this server. Undo it or try it again first.',
+  github_refused: 'GitHub refused to start it. Check the connection on the Servers page.',
+  github_down: 'GitHub doesn\'t answer. Try again in a moment.',
+  unconfirmed: 'The panel can\'t tell how this ended. Look at it on GitHub.',
+};
+export function whyComponent(code: string): ReactNode {
+  if (code === 'not_allowed') return <>This server doesn&apos;t let the panel change components. On the server, as root: <code>quarantine panel access manage</code></>;
+  if (code === 'not_connected') return <>GitHub is not connected. <a href="/servers#github">Connect it</a></>;
+  if (code === 'too_old') return <>This server needs platform {COMPONENTS_SINCE} or newer. <a href="https://github.com/QuarantineAl/platform/blob/main/docs/site/cli/core.md" target="_blank" rel="noreferrer">How to update it</a></>;
+  return Object.hasOwn(WHY_COMPONENT, code) ? WHY_COMPONENT[code] : why(code);
 }
