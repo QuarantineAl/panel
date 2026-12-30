@@ -7,49 +7,25 @@ import type { ServerState, StateView } from '../lib/view.ts';
 import { Bar, Choices } from './Bar.tsx';
 import { Details, Overview } from './Details.tsx';
 import { isBad, isCurrent } from './labels.ts';
+import { ServerChoices, useServerChoice } from './ServerChoice.tsx';
 import { ServerMap } from './Map.tsx';
 import { morph, OUT, rise, still } from './motion.ts';
 import { TableView } from './TableView.tsx';
 import { span } from './time.ts';
 import { useServers, type Link } from './useServers.ts';
+import { useSide } from './useSide.ts';
 
-export function Panel({ initial, org, logo }: { initial: StateView; org: string; logo: string | null }) {
+export function Panel({ initial, org, logo, wanted }: { initial: StateView; org: string; logo: string | null; wanted?: string }) {
   const { state, now, link } = useServers(initial);
-  const [serverId, setServerId] = useState<string | null>(null);
   const [view, setView] = useState('map');
   const [opening, setOpening] = useState(true); // the first second
   const [chosen, setChosen] = useState<string | null>(null);
   const page = useRef<HTMLElement>(null);
 
-  const server = state.servers.find(({ id }) => id === serverId) ?? state.servers[0];
+  const { server, choose, key } = useServerChoice(state.servers, wanted, state.servers[0]);
   const selected = server?.components.some(({ name }) => name === chosen) ? chosen : null;
 
-  // On a small screen the details cover the page: move the focus with them.
-  const before = useRef<string | null>(null);
-  useEffect(() => {
-    const find = (query: string) => page.current?.querySelector<HTMLElement>(query);
-    const covers = matchMedia('(max-width: 1199px)').matches;
-    // On a phone nothing else can be seen, so nothing else can be reached.
-    const phone = matchMedia('(max-width: 860px)');
-    const rest = () => document.querySelectorAll('header.bar, main > :not(aside)').forEach((e) => e.toggleAttribute('inert', phone.matches && !!selected));
-    rest();
-    phone.addEventListener('change', rest);
-    if (selected && covers) find('aside [data-close]')?.focus({ preventScroll: true });
-    if (!selected && before.current) {
-      const name = CSS.escape(before.current);
-      find(`[data-node="${name}"], [data-name="${name}"]`)?.focus({ preventScroll: true });
-    }
-    if (selected !== before.current && !still()) {
-      find('aside .slide')?.animate([{ opacity: 0, transform: 'translateX(10px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: OUT });
-    }
-    before.current = selected;
-    return () => phone.removeEventListener('change', rest);
-  }, [selected]);
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setChosen(null); };
-    addEventListener('keydown', close);
-    return () => removeEventListener('keydown', close);
-  }, []);
+  useSide(page, selected, (name) => `[data-node="${name}"], [data-name="${name}"]`, () => setChosen(null));
 
   useEffect(() => {
     const over = setTimeout(() => setOpening(false), 1_300);
@@ -73,7 +49,7 @@ export function Panel({ initial, org, logo }: { initial: StateView; org: string;
 
   if (!server) {
     return (
-      <><Bar org={org} logo={logo} />
+      <><Bar org={org} logo={logo} here="map" />
         <main className="page plain"><Notice link={link} now={now} state={state} />
           <h1>No servers yet</h1>
           <p className="sub">Join a server, and everything that runs on it shows here.</p>
@@ -84,18 +60,12 @@ export function Panel({ initial, org, logo }: { initial: StateView; org: string;
 
   const current = link === 'ok' && isCurrent(server);
   const props = { server, current, now, onSelect: setChosen };
-  const names = new Set(state.servers.map(({ environment }) => environment));
   const { title, sub } = heading(server, link, now);
   return (
     <>
-      <Bar org={org} logo={logo}>
-        <Choices name="Server" value={server.id} onChange={setServerId} choices={state.servers.map((one) => ({
-          value: one.id,
-          label: names.size === state.servers.length ? one.environment : `${one.environment} (${one.domain})`,
-          mark: link !== 'ok' || !isCurrent(one) ? 'gone' : one.components.some(isBad) ? 'bad' : 'good',
-        }))} />
+      <Bar org={org} logo={logo} here="map" server={key}>
+        <ServerChoices servers={state.servers} link={link} value={key} onChange={choose} />
         <Choices name="View" value={view} onChange={changeView} choices={[{ value: 'map', label: 'Map' }, { value: 'table', label: 'Table' }]} />
-        <NextLink className="btn quiet" href="/servers">Servers</NextLink>
       </Bar>
       <main className={['page', !current && 'gone', selected && 'open'].filter(Boolean).join(' ')} ref={page}>
         <div className="head"><div><Title text={title} /><p className="sub">{current && <Beat at={server.reportedAt} />}{sub}</p></div></div>
@@ -155,7 +125,7 @@ function heading(server: ServerState, link: Link, now: number): { title: string;
   };
 }
 
-function Notice({ link, now, state, server }: { link: Link; now: number; state: StateView; server?: ServerState }) {
+export function Notice({ link, now, state, server }: { link: Link; now: number; state: StateView; server?: ServerState }) {
   let text: ReactNode = null;
   // Hidden from screen readers: they would read the alert again every 5
   // seconds. The line under the title says it too.

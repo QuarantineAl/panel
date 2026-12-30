@@ -1,4 +1,6 @@
 // Two invented servers, as big as real ones.
+import { OPERATIONS } from './fake-people.mjs';
+
 const NEVER = '0001-01-01T00:00:00Z';
 const started_at = '2026-12-01T08:00:00Z';
 export const container = (service, over = {}) => ({ service, state: 'running', health: 'healthy', exit_code: 0, restart: 'unless-stopped', started_at, finished_at: NEVER, ...over });
@@ -26,9 +28,9 @@ const ALL = [
   ['portainer', 'Portainer', 'tools', [], 'portainer', 'A close look at every container.', ['portainer']],
 ];
 
-export function demoServer(environment, domain, off) {
+export function demoServer(environment, domain, off, access = 'view') {
   return {
-    schema: 1, environment, domain, core_version: '1.27.0', org_commit: '', org_title: '', access: 'view', operations: ['status'],
+    schema: 1, environment, domain, core_version: '1.29.0', org_commit: '', org_title: '', access, operations: OPERATIONS,
     host: { memory_total: 16.4e9, memory_available: 6.2e9, disk_total: 298e9, disk_available: 155e9 },
     components: ALL.map(([name, title, category, needs, subdomain, summary, services]) => {
       const wanted = !off.includes(name);

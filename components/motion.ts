@@ -40,3 +40,17 @@ export function morph(kind: string, change: () => void, { ready = () => {}, done
   transition.ready.then(ready, () => {}); // skipped: the change itself still happened
   transition.finished.then(done, done);
 }
+
+// A row that is leaving: it folds, and the rows below close the gap.
+export async function fold(element: HTMLElement | null | undefined) {
+  if (!element || still()) return;
+  const height = `${element.offsetHeight}px`;
+  await element.animate([{ height, opacity: 1, overflow: 'clip' }, { height: '0', opacity: 0, overflow: 'clip' }],
+    { duration: 220, easing: OUT, fill: 'forwards' }).finished.catch(() => {});
+}
+
+// What the server just confirmed settles into its place.
+export function settle(element: HTMLElement) {
+  if (still()) return;
+  element.animate([{ transform: 'scale(.82)' }, { transform: 'none' }], { duration: 220, easing: OUT });
+}

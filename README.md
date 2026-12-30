@@ -4,7 +4,9 @@ A web page that shows everything on an organization's
 [Quarantine platform](https://github.com/QuarantineAl/platform) servers.
 
 It draws each server as a map: what runs, what needs attention, what is off.
-It only looks; it changes nothing.
+It also shows the people who can sign in there and their roles. Where a server
+allows it, you can add and remove people and change their roles. Every change
+is in the history.
 
 To use it, follow
 [The panel](https://github.com/QuarantineAl/platform/blob/main/docs/site/guides/panel.md)
@@ -16,9 +18,14 @@ servers. They are the same image, and `ROLE` picks one:
 - `ROLE=agent` asks its own server for its status every 10 seconds, over the
   unix socket of `quarantine panel api`, and sends it to each panel the server
   has joined. It opens no port. If the server does not answer, it says that,
-  and never repeats an old status.
+  and never repeats an old status. Beside that, it asks each panel what to do
+  next, hands that to its server and brings the reply back.
 - `ROLE=panel` is the web page, on port 8080. It keeps the last status of
-  each server in Postgres. Its own tables are made at start.
+  each server in Postgres. Its own tables are made at start. Run only one:
+  what waits for a server is in memory.
+
+The server decides what a panel may do, not the panel or the agent. The rules
+are in the platform's `lib/panel.sh` and `lib/people.sh`.
 
 ## Settings of the panel
 
@@ -31,7 +38,9 @@ servers. They are the same image, and `ROLE` picks one:
 
 A login proxy (oauth2-proxy) must stand in front of it and send the person's
 Zitadel ID token as `Authorization: Bearer`. The panel checks that token on
-every request and asks for the role `panel:admin`. Only `/agent/` works
+every request and asks for the role `panel:admin`. It must also send the
+person's access token as `X-Forwarded-Access-Token`: before each change the
+panel asks Zitadel whether the role is still there. Only `/agent/` works
 without a login; it takes a join code or a server's token.
 
 ## Settings of the agent
@@ -51,6 +60,15 @@ the agent runs.
 is what `quarantine status --json` prints
 ([example](scripts/fixtures/status.json)), or
 `{"schema":1,"error":"status_unavailable"}`.
+
+## What the agent fetches
+
+`GET <panel>/agent/v1/next` with the same token answers when there is
+something to do, or with 204 after 25 seconds. The agent sends the server's
+reply to `POST <panel>/agent/v1/result`. The operations are listed in
+[lib/messages.ts](lib/messages.ts). Names and emails of people are only passed
+on: the panel doesn't store or log them, except the email of someone who was
+changed, which stays in the history for 12 months.
 
 ## Work on it
 

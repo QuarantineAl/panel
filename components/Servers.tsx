@@ -1,5 +1,4 @@
 'use client';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 import { newJoinCode, removeServer } from '../app/servers/actions.ts';
@@ -8,9 +7,9 @@ import { Command } from './Copy.tsx';
 import { span } from './time.ts';
 
 type Server = { id: string; environment: string; domain: string; reachable: boolean; lastSeenAt: string | null };
-type Props = { servers: Server[]; now: string; panelUrl: string; org: string; logo: string | null };
+type Props = { servers: Server[]; now: string; panelUrl: string; org: string; logo: string | null; wanted?: string };
 
-export function Servers({ servers, now, panelUrl, org, logo }: Props) {
+export function Servers({ servers, now, panelUrl, org, logo, wanted }: Props) {
   const [code, setCode] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -28,7 +27,7 @@ export function Servers({ servers, now, panelUrl, org, logo }: Props) {
 
   return (
     <>
-      <Bar org={org} logo={logo}><Link className="btn quiet" href="/">Back to the map</Link></Bar>
+      <Bar org={org} logo={logo} here="servers" server={wanted} />
       <main className="page plain">
         <h1>Servers</h1>
         {failed && <div className="notice" role="alert"><span>That did not work. <a href="/servers">Reload the page</a> and try again.</span></div>}

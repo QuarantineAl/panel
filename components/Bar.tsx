@@ -4,7 +4,11 @@ import Link from 'next/link';
 import { useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { glide, MOVE, morph } from './motion.ts';
 
-export function Bar({ org, logo, children }: { org: string; logo: string | null; children?: ReactNode }) {
+const PAGES = [['map', 'Map', '/'], ['people', 'People', '/people'], ['history', 'History', '/history'], ['servers', 'Servers', '/servers']] as const;
+type BarProps = { org: string; logo: string | null; here: (typeof PAGES)[number][0]; server?: string; children?: ReactNode };
+
+export function Bar({ org, logo, here, server, children }: BarProps) {
+  const query = server ? `?server=${encodeURIComponent(server)}` : '';
   // The new colors spread from the button.
   const toggle = (event: MouseEvent<HTMLButtonElement>) => {
     const root = document.documentElement;
@@ -22,10 +26,13 @@ export function Bar({ org, logo, children }: { org: string; logo: string | null;
   };
   return (
     <header className="bar">
-      <Link className="org" href="/">
+      <Link className="org" href={`/${query}`}>
         {logo ? <img src={logo} alt="" height={28} /> : <Mark />}
         <span>{org}</span>
       </Link>
+      <nav aria-label="Pages">
+        {PAGES.map(([page, label, href]) => <Link key={page} href={`${href}${query}`} aria-current={page === here ? 'page' : undefined}>{label}</Link>)}
+      </nav>
       {children}
       <button className="icon-btn" onClick={toggle} aria-label="Switch between light and dark">
         <Moon className="i only-light" aria-hidden /><Sun className="i only-dark" aria-hidden />

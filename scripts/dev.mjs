@@ -7,11 +7,12 @@ import { createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { getDb } from '../lib/db.ts';
+import { connect } from '../lib/db.ts';
 import { createJoinCode } from '../lib/servers.ts';
 import { demoServer } from './demo.mjs';
 import { startFakeHost } from './fake-host.mjs';
-import { CLIENT_ID, PROJECT_ID, startFakeLogin } from './fake-login.mjs';
+import { demoPeople } from './fake-people.mjs';
+import { ACCESS_TOKEN, CLIENT_ID, PROJECT_ID, startFakeLogin } from './fake-login.mjs';
 
 const root = new URL('..', import.meta.url).pathname;
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
@@ -45,7 +46,8 @@ export async function startDev({ port = 4400 } = {}) {
       OIDC_ISSUER: login.issuer, OIDC_CLIENT_ID: CLIENT_ID, OIDC_PROJECT_ID: PROJECT_ID,
       PANEL_URL: `http://localhost:${port}`, PANEL_ORG_TITLE: 'QualiSoft',
     };
-    Object.assign(process.env, env); // for getDb below
+    Object.assign(process.env, env); // for connect below
+    const db = connect();
     const run = (name, cwd, args, extra) => {
       const child = spawn(process.execPath, args, { cwd, env: { PATH: process.env.PATH, ...extra }, stdio: ['ignore', 'inherit', 'inherit'] });
       const ended = new Promise((resolve) => child.once('exit', resolve));
@@ -63,7 +65,7 @@ export async function startDev({ port = 4400 } = {}) {
     const front = createServer((request, response) => {
       if (session.broken) return response.destroy();
       if (!session.token) return response.writeHead(302, { location: 'http://auth.example.test/' }).end();
-      const headers = { ...request.headers, authorization: `Bearer ${session.token}` };
+      const headers = { ...request.headers, authorization: `Bearer ${session.token}`, 'x-forwarded-access-token': ACCESS_TOKEN };
       request.pipe(httpRequest({ host: '127.0.0.1', port: inner, path: request.url, method: request.method, headers }, (answer) => {
         response.writeHead(answer.statusCode, answer.headers);
         answer.pipe(response);
@@ -74,17 +76,18 @@ export async function startDev({ port = 4400 } = {}) {
 
     /** @type {Record<string, any>} */
     const servers = {};
-    for (const [name, domain, off] of [['prod', 'qualisoft.example', ['booking', 'notify', 'listmonk', 'searxng', 'portainer']], ['dev', 'dev.qualisoft.example', ['vpn', 'portainer']]]) {
+    for (const [name, domain, off, access] of [['prod', 'qualisoft.example', ['booking', 'notify', 'listmonk', 'searxng', 'portainer'], 'view'], ['dev', 'dev.qualisoft.example', ['vpn', 'portainer'], 'people']]) {
       const folder = mkdtempSync(join(tmpdir(), 'panel-'));
-      const report = demoServer(name, domain, off);
-      const host = await startFakeHost(join(folder, 's'), 'ok', report);
+      const report = demoServer(name, domain, off, access);
+      const world = demoPeople();
+      const host = await startFakeHost(join(folder, 's'), 'ok', report, world);
       stops.push(() => host.close());
-      const code = await createJoinCode(getDb(), { id: 'dev', email: null }, new Date());
+      const code = await createJoinCode(db, { id: 'dev', email: null }, new Date());
       const reply = await fetch(`http://127.0.0.1:${inner}/agent/v1/join`, { method: 'POST', body: JSON.stringify({ code, environment: name, domain }) });
       const address = `http://localhost:${inner}`;
       writeFileSync(join(folder, 'panels.json'), JSON.stringify([{ ...(await reply.json()), panel: address, url: address }]));
       const startAgent = () => run('agent', root, ['agent/main.ts'], { PANEL_API_SOCKET: join(folder, 's'), PANELS_FILE: join(folder, 'panels.json') });
-      servers[name] = { report, startAgent, stopAgent: startAgent(), component: (n) => report.components.find((c) => c.name === n) };
+      servers[name] = { report, world, startAgent, stopAgent: startAgent(), component: (n) => report.components.find((c) => c.name === n) };
     }
     return { url: `http://localhost:${port}`, session, login, servers, stop };
   } catch (error) {

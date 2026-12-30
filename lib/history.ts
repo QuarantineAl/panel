@@ -2,6 +2,8 @@
 import type { Admin } from './identity.ts';
 import type { Db, Query } from './db.ts';
 
+export const HISTORY_PAGE = 50;
+
 export type Entry = {
   id: string; at: Date; actor: string | null; action: string; server: string | null; target: string | null;
   detail: Record<string, unknown>; result: string | null;

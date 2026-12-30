@@ -1,0 +1,95 @@
+'use client';
+import { useState } from 'react';
+import type { HistoryEntry } from '../lib/view.ts';
+import { Bar, Choices } from './Bar.tsx';
+import { keyOf, nameOf, useServerChoice } from './ServerChoice.tsx';
+import { span } from './time.ts';
+import { why } from './why.tsx';
+
+type Server = { id: string; environment: string; domain: string };
+type Props = { servers: Server[]; initial: HistoryEntry[]; pageSize: number; now: string; org: string; logo: string | null; wanted?: string };
+
+// What was done, and the same words for when it was only tried.
+function words({ action, target, server, detail }: HistoryEntry): [string, string] {
+  const who = target ?? 'someone';
+  const role = `${detail.role} in ${detail.app}`;
+  const roles = detail.roles?.length ? ` with ${detail.roles.map((one) => one.role).join(', ')}` : '';
+  const sentences: Record<string, [string, string]> = {
+    'person.add': [`Added ${who}${roles}`, `Add ${who}${roles}`],
+    'person.invite': [`Sent ${who} the email again`, `Send ${who} the email again`],
+    'person.grant': [`Gave ${who} ${role}`, `Give ${who} ${role}`],
+    'person.revoke': [`Took ${role} from ${who}`, `Take ${role} from ${who}`],
+    'person.remove': [`Removed ${who}`, `Remove ${who}`],
+    'signup.set': detail.open ? ['Opened sign-up', 'Open sign-up'] : ['Closed sign-up', 'Close sign-up'],
+    'join_code.create': ['Made a join code', 'Make a join code'],
+    'server.join': ['Joined the server to the panel', 'Join the server'],
+    'server.remove': ['Removed the server from the panel', 'Remove the server'],
+  };
+  return Object.hasOwn(sentences, action) ? sentences[action] : [action, action];
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// In UTC, like the servers' logs.
+function utc(at: string): string {
+  const date = new Date(at);
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}, ${at.slice(11, 16)} UTC`;
+}
+
+export function History({ servers, initial, pageSize, now, org, logo, wanted }: Props) {
+  const { server, choose, key } = useServerChoice(servers, wanted);
+  const [entries, setEntries] = useState(initial);
+  const [end, setEnd] = useState(initial.length < pageSize);
+  const [state, setState] = useState<'ok' | 'reading' | 'failed'>('ok');
+
+  async function read(serverId: string | undefined, before?: string) {
+    setState('reading');
+    try {
+      const query = new URLSearchParams({ ...(serverId && { server: serverId }), ...(before && { before }) });
+      const reply = await fetch(`/api/history?${query}`, { redirect: 'manual', signal: AbortSignal.timeout(8_000) });
+      if (!reply.ok) throw new Error();
+      const next = await reply.json() as HistoryEntry[];
+      setEntries((old) => (before ? [...old, ...next] : next));
+      setEnd(next.length < pageSize);
+      setState('ok');
+    } catch { setState('failed'); }
+  }
+  const pick = (next: string) => {
+    choose(next);
+    void read(servers.find((one) => keyOf(one, servers) === next)?.id);
+  };
+
+  return (
+    <>
+      <Bar org={org} logo={logo} here="history" server={key}>
+        <Choices name="Server" value={key} onChange={pick} choices={[{ value: '', label: 'All servers' }, ...servers.map((one) => ({ value: keyOf(one, servers), label: nameOf(one, servers) }))]} />
+      </Bar>
+      <main className="page plain">
+        <h1>History</h1>
+        <p className="sub">Changes made with this panel, for the last 12 months. What was done on a server itself is in that server&apos;s log.</p>
+        {state === 'failed' && <div className="notice" role="alert"><span>The history could not be read. <a href="/history">Reload the page</a></span></div>}
+        {entries.length === 0 ? <p>Nothing was changed yet.</p> : (
+          <ol className="history">
+            {entries.map((entry) => {
+              const [done, tried] = words(entry);
+              const { result } = entry;
+              return (
+                <li key={entry.id}>
+                  <div className="grow">
+                    <b>{result === 'done' ? done : tried}</b>
+                    {result === null ? <span className="pill starting">Waiting for the server</span>
+                      : result === 'unconfirmed' ? <span className="pill unexpected">Can&apos;t tell whether it worked</span>
+                      : result !== 'done' && <span className="pill attention">Not done</span>}
+                    {result && result !== 'done' && result !== 'unconfirmed' && <small>{why(result, entry.target ?? undefined)}</small>}
+                    <small>{entry.actor ?? 'Someone'}{entry.server && ` on ${entry.server}`}</small>
+                  </div>
+                  <time dateTime={entry.at}>{span(entry.at, Date.parse(now))} ago<small>{utc(entry.at)}</small></time>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {!end && <button className="btn" disabled={state === 'reading'} onClick={() => read(server?.id, entries.at(-1)?.id)}>{state === 'reading' ? 'Reading…' : 'Show older'}</button>}
+      </main>
+    </>
+  );
+}

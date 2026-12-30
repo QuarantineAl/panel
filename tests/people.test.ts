@@ -117,9 +117,10 @@ test('the addresses: nobody without a login or the role', async () => {
   expect(await requestChange(db, { authorization: noRole, accessToken: ACCESS_TOKEN }, id, 'person.invite', ANA, undefined)).toEqual({ refused: 'no-role' });
 });
 
-test('a page of people, even when the apps can\'t be read', async () => {
+test('a page of people, and what the apps offer', async () => {
   const id = await server();
-  const get = (over: object = {}) => people(new Request('http://panel/api/people', { method: 'POST', body: JSON.stringify({ server: id, group: 'team', search: ' a ', offset: 0, ...over }), headers: { authorization: token } }));
+  const send = (body: object) => people(new Request('http://panel/api/people', { method: 'POST', body: JSON.stringify(body), headers: { authorization: token } }));
+  const get = (over: object = {}) => send({ server: id, group: 'team', search: ' a ', offset: 0, ...over });
   const answer = async (op: string, reply: object) => {
     const message = (await takeNext(id, new AbortController().signal))!;
     expect(message.op).toBe(op);
@@ -128,16 +129,17 @@ test('a page of people, even when the apps can\'t be read', async () => {
   };
   const page = get();
   expect((await answer('people.list', { ok: true, result: { total: 0, people: [] } })).args).toEqual({ group: 'team', search: 'a', offset: 0, limit: 50 });
-  await answer('people.apps', { ok: false, code: 'internal' });
-  await answer('signup.get', { ok: true, result: { open: true, switchable: true } });
   const reply = await page;
   expect(reply.headers.get('cache-control')).toBe('no-store');
-  expect(await reply.json()).toEqual({ people: [], total: 0, apps: null, signup: { open: true, switchable: true } });
-  const second = get({ offset: 50 });
-  await answer('people.list', { ok: true, result: { total: 0, people: [] } });
-  expect(await (await second).json()).toMatchObject({ apps: null });
+  expect(await reply.json()).toEqual({ people: [], total: 0 });
+  const setup = send({ server: id, setup: true });
+  await answer('people.apps', { ok: false, code: 'internal' });
+  await answer('signup.get', { ok: true, result: { open: true, switchable: true } });
+  expect(await (await setup).json()).toEqual({ apps: null, signup: { open: true, switchable: true } });
   for (const bad of [{ server: 'x' }, { group: 'all' }, { search: 'a\nb' }, { offset: -1 }]) expect((await get(bad)).status).toBe(400);
-  expect(await (await get({ server: await server('old', { operations: undefined }) })).json()).toEqual({ refused: 'too_old' });
+  const old = await server('old', { operations: undefined });
+  expect(await (await get({ server: old })).json()).toEqual({ refused: 'too_old' });
+  expect(await (await send({ server: old, setup: true })).json()).toEqual({ refused: 'too_old' });
 });
 
 test('how a change went', async () => {

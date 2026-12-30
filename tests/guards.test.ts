@@ -13,7 +13,14 @@ test.each(['no-login', 'no-role'])('%s gets nothing', async (reason) => {
   verifyAdmin.mockResolvedValue(reason);
   const { GET } = await import('../app/api/state/route.ts');
   expect((await GET(new Request('http://panel/api/state'))).status).toBe(reason === 'no-login' ? 401 : 403);
-  for (const page of [await import('../app/page.tsx'), await import('../app/servers/page.tsx')]) {
+  const asked = new Request('http://panel/x', { method: 'POST', body: '{}' });
+  const params = { params: Promise.resolve({ id: '0b6e2c1a-1111-4222-8333-444455556666' }) };
+  for (const answer of [
+    (await import('../app/api/history/route.ts')).GET(new Request('http://panel/api/history')),
+    (await import('../app/api/people/route.ts')).POST(asked),
+    (await import('../app/api/changes/[id]/route.ts')).GET(new Request('http://panel/x'), params),
+  ]) expect((await answer).status).toBe(reason === 'no-login' ? 401 : 403);
+  for (const page of [await import('../app/page.tsx'), await import('../app/servers/page.tsx'), await import('../app/people/page.tsx'), await import('../app/history/page.tsx')]) {
     expect((await page.default()).props).toEqual({ reason });
   }
   const { newJoinCode, removeServer } = await import('../app/servers/actions.ts');
