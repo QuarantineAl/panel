@@ -23,6 +23,7 @@ COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --chown=node:node start.mjs ./
 COPY --chown=node:node agent ./agent
+COPY --chown=node:node migrations ./migrations
 USER node
 EXPOSE 8080
 # Set ROLE to "panel" or "agent".

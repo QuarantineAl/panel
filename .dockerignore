@@ -7,3 +7,6 @@ scripts
 coverage
 *.tsbuildinfo
 .env*
+e2e
+playwright.config.ts
+test-results

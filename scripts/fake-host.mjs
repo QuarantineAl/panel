@@ -8,7 +8,8 @@ import { pathToFileURL } from 'node:url';
 
 export const status = JSON.parse(readFileSync(new URL('./fixtures/status.json', import.meta.url), 'utf8'));
 
-export function startFakeHost(socketPath, mode = 'ok') {
+// Change `report` while it runs, and the next answer has it.
+export function startFakeHost(socketPath, mode = 'ok', report = status) {
   const server = createServer((socket) => {
     let request = '';
     socket.on('error', () => {}); // the agent may hang up first
@@ -18,7 +19,7 @@ export function startFakeHost(socketPath, mode = 'ok') {
       const known = JSON.parse(request).op === 'status';
       const reply =
         mode === 'broken' ? { ok: false, code: 'internal', error: 'could not read the status' }
-        : known ? { ok: true, status }
+        : known ? { ok: true, status: report }
         : { ok: false, code: 'unknown_op', error: 'this server does not know that operation' };
       socket.end(`${JSON.stringify(reply)}\n`);
     });

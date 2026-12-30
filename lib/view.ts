@@ -1,0 +1,59 @@
+// What the page gets: /api/state's answer. Dates are text, states are worked
+// out, and nothing is in it that the page does not show.
+import type { ServerView } from './servers.ts';
+import type { Component } from './report.ts';
+import { explain, problem, summarize, type NodeState } from './state.ts';
+
+export type NodeView = Pick<Component, 'name' | 'title' | 'summary' | 'category' | 'always_on' | 'version' | 'url' | 'needs'> & {
+  state: NodeState;
+  why: string[];
+  since: string | null;
+  containers: { service: string; bad: boolean; running: boolean }[];
+};
+
+export type ServerState = {
+  id: string;
+  environment: string;
+  domain: string;
+  reachable: boolean;
+  lastSeenAt: string | null;
+  problem: ServerView['problem'];
+  reportedAt: string | null; // when the state shown was true
+  coreVersion: string;
+  host: { memory_total: number; memory_available: number; disk_total: number; disk_available: number } | null;
+  summary: { running: number; attention: number };
+  components: NodeView[];
+};
+
+// `now` is the panel's clock: the page counts "4 minutes ago" from it, not
+// from the visitor's.
+export type StateView = { now: string; servers: ServerState[] };
+
+export function stateView(servers: ServerView[], now: Date): StateView {
+  return { now: now.toISOString(), servers: servers.map(serverState) };
+}
+
+function serverState({ report, reportedAt, since, runnerLastUp, ...server }: ServerView): ServerState {
+  const at = reportedAt ?? new Date(0);
+  return {
+    id: server.id,
+    environment: server.environment,
+    domain: server.domain,
+    reachable: server.reachable,
+    lastSeenAt: server.lastSeenAt?.toISOString() ?? null,
+    problem: server.problem,
+    reportedAt: report && reportedAt ? reportedAt.toISOString() : null,
+    coreVersion: report?.core_version ?? '',
+    host: report?.host ?? null,
+    summary: report ? summarize(report, at, runnerLastUp) : { running: 0, attention: 0 },
+    components: uniqueByName(report?.components ?? []).map((c) => ({
+      name: c.name, title: c.title, summary: c.summary, category: c.category,
+      always_on: c.always_on, version: c.version, url: c.url, needs: c.needs,
+      ...explain(c, at, runnerLastUp),
+      since: since[c.name]?.toISOString() ?? null,
+      containers: c.containers.map((one) => ({ service: one.service, bad: problem(one) !== null, running: one.state === 'running' })),
+    })),
+  };
+}
+
+const uniqueByName = (list: Component[]) => [...new Map(list.map((c) => [c.name, c])).values()];
