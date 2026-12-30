@@ -6,7 +6,8 @@ export const PEOPLE_SINCE = '1.29.0'; // the platform's first release that shows
 const WHY: Record<string, string> = {
   expired: 'The server got this too late, so it did nothing. Try again.',
   busy: 'Another change is running on this server. Try again in a moment.',
-  unconfirmed: 'The panel can\'t tell whether this worked. It read the server again: check what it shows now.',
+  unconfirmed: 'The panel can\'t tell whether this worked. Check what the server shows now.',
+  unread: 'The panel can\'t tell whether this worked, and the server didn\'t answer when it looked again.',
   changed: 'This account changed in the meantime, so nothing was done. Look at it again.',
   exists: 'This email already has an account here.',
   shared_email: 'Two accounts have this email, so the panel can\'t tell them apart. Sort it out in the Zitadel Console.',

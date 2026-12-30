@@ -33,6 +33,7 @@ export const Flags = ({ person }: { person: Person }) => (
 
 type Props = {
   person: Person;
+  known: boolean; // false: a change was sent, and they could not be read again
   apps: App[] | null | undefined; // null: could not be read; undefined: not yet
   environment: string;
   canChange: boolean;
@@ -41,10 +42,12 @@ type Props = {
   onRole(app: App, role: string, on: boolean): void;
   onInvite(): void;
   onRemove(typed: string): void;
+  onRead(): Promise<unknown>;
   onClose(): void;
 };
 
-export function PersonDetails({ person, apps, environment, canChange, busy, message, onRole, onInvite, onRemove, onClose }: Props) {
+export function PersonDetails({ person, known, apps, environment, canChange, busy, message, onRole, onInvite, onRemove, onRead, onClose }: Props) {
+  const [reading, setReading] = useState(false);
   const [removing, setRemoving] = useState(false);
   const has = (app: string, role: string) => person.roles.some((one) => one.app === app && one.role === role);
   const isPanelAdmin = has('panel', 'panel:admin');
@@ -60,10 +63,16 @@ export function PersonDetails({ person, apps, environment, canChange, busy, mess
       <Flags person={person} />
       {!person.team && <p className="about">They signed up through an app, which keeps its people apart from the team.</p>}
       <Said message={message} />
-      {may && !person.zitadel_admin && !person.email_verified && (
+      {!known && (
+        <div className="act">
+          <p>Their account may have changed, and the server didn&apos;t answer when the panel looked.</p>
+          <button className="btn" disabled={reading || busy !== null} onClick={async () => { setReading(true); await onRead(); setReading(false); }}>{reading ? 'Reading…' : 'Read again'}</button>
+        </div>
+      )}
+      {known && may && !person.zitadel_admin && !person.email_verified && (
         <button className="btn" onClick={onInvite} disabled={busy !== null} aria-busy={busy === 'invite'}>{busy === 'invite' ? 'Sending…' : 'Send the email again'}</button>
       )}
-      <div className="act">
+      {known && <div className="act">
         <h3>Roles</h3>
         {apps === undefined ? <p>Reading the apps&apos; roles…</p> : !apps ? <p>The apps&apos; roles could not be read. Reload the page to try again.</p> : (
           <>
@@ -72,8 +81,8 @@ export function PersonDetails({ person, apps, environment, canChange, busy, mess
           </>
         )}
         {apps && other.length > 0 && <p>Also: {other.map((one) => `${one.role} (${one.app})`).join(', ')}</p>}
-      </div>
-      {canChange && (
+      </div>}
+      {known && canChange && (
         <div className="act">
           {person.shared_email ? <p>The panel can&apos;t tell these two accounts apart, so it changes neither. Sort it out in the Zitadel Console.</p>
           : person.zitadel_admin ? <p>Zitadel admins are removed in the Zitadel Console.</p>

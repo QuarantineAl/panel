@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { HistoryEntry } from '../lib/view.ts';
 import { Bar, Choices } from './Bar.tsx';
 import { keyOf, nameOf, useServerChoice } from './ServerChoice.tsx';
@@ -41,17 +41,21 @@ export function History({ servers, initial, pageSize, now, org, logo, wanted }: 
   const [end, setEnd] = useState(initial.length < pageSize);
   const [state, setState] = useState<'ok' | 'reading' | 'failed'>('ok');
 
+  const asked = useRef(0); // only the last question's answer counts
+
   async function read(serverId: string | undefined, before?: string) {
+    const mine = ++asked.current;
     setState('reading');
     try {
       const query = new URLSearchParams({ ...(serverId && { server: serverId }), ...(before && { before }) });
       const reply = await fetch(`/api/history?${query}`, { redirect: 'manual', signal: AbortSignal.timeout(8_000) });
       if (!reply.ok) throw new Error();
       const next = await reply.json() as HistoryEntry[];
+      if (mine !== asked.current) return;
       setEntries((old) => (before ? [...old, ...next] : next));
       setEnd(next.length < pageSize);
       setState('ok');
-    } catch { setState('failed'); }
+    } catch { if (mine === asked.current) setState('failed'); }
   }
   const pick = (next: string) => {
     choose(next);

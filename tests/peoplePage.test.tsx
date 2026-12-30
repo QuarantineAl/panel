@@ -324,3 +324,123 @@ test('the history in words', async () => {
   expect(get.mock.calls[1][0]).toBe('/api/history?server=one');
   expect(screen.getAllByRole('listitem')).toHaveLength(1);
 });
+
+describe('nothing untrue about a change', () => {
+  const said = () => screen.getAllByRole('status').map((e) => e.textContent).join(' ');
+  const cantTell = () => { state = { state: 'unconfirmed', code: 'unconfirmed' }; };
+  const silent = () => {
+    const answers = fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: any) => (url === '/api/people' ? Response.json({ refused: 'no_answer' }) : answers(url, init))));
+    return () => vi.stubGlobal('fetch', answers);
+  };
+
+  test('sign-up is read again when nobody can tell', async () => {
+    await show();
+    cantTell();
+    fireEvent.click(button('Close sign-up…')!);
+    fireEvent.click(button('Close sign-up')!);
+    await pass(3000);
+    expect(side().textContent).toContain('Only people you add have an account.');
+    expect(said()).toContain("can't tell");
+  });
+  test('sign-up is not shown at all when it can\'t be read again', async () => {
+    await show();
+    cantTell();
+    silent();
+    fireEvent.click(button('Close sign-up…')!);
+    fireEvent.click(button('Close sign-up')!);
+    await pass(3000);
+    expect(side().textContent).not.toContain('Anyone can make an account');
+    expect(side().textContent).toContain('It could not be read.');
+  });
+  test.each([['done', null], ['unconfirmed', { state: 'unconfirmed', code: 'unconfirmed' }]])('%s, but the person can\'t be read again: no old roles', async (_name, ends) => {
+    await show();
+    openPerson(/^Ben/);
+    state = ends;
+    const answersAgain = silent();
+    fireEvent.click(within(side()).getByLabelText('Connect'));
+    await pass(3000);
+    expect(within(side()).queryByLabelText('Connect')).toBeNull();
+    expect(side().textContent).toContain('may have changed');
+    expect(screen.getByRole('button', { name: /^Ben/ }).textContent).not.toContain('VPN');
+    if (ends) expect(said()).toContain("can't tell");
+    answersAgain();
+    fireEvent.click(button('Read again')!);
+    await pass(100);
+    expect((within(side()).getByLabelText('Connect') as HTMLInputElement).checked).toBe(false);
+  });
+  test('the server goes silent in the middle: the message is still there after', async () => {
+    await show();
+    openPerson(/^Ben/);
+    state = { state: 'waiting' };
+    fireEvent.click(within(side()).getByLabelText('Connect'));
+    await pass(2000);
+    servers = [server({ reachable: false })];
+    await pass(6000);
+    expect(text()).toContain("This server can't be reached right now.");
+    cantTell();
+    servers = [server()];
+    await pass(20_000);
+    await pass(100);
+    expect(said()).toContain("can't tell");
+    expect(rows()).toContain('ben@qualisoft.example');
+  });
+  test('the answer about one person never shows as another\'s', async () => {
+    await show();
+    openPerson(/^Ben/);
+    state = { state: 'refused', code: 'busy' };
+    fireEvent.click(within(side()).getByLabelText('Connect'));
+    openPerson(/^Chlo/);
+    await pass(3000);
+    expect(side().querySelector('h2')!.textContent).toContain('Chlo');
+    expect(side().textContent).not.toContain('Another change');
+    expect(said()).toContain('ben@qualisoft.example: Another change is running');
+    openPerson(/^Ben/);
+    expect(side().textContent).toContain('Another change is running');
+  });
+  test('removing someone leaves the person open now open', async () => {
+    await show();
+    openPerson(/^Ben/);
+    fireEvent.click(button('Remove from dev…')!);
+    type(/^Type/, 'ben@qualisoft.example');
+    fireEvent.click(button('Remove from dev')!);
+    openPerson(/^Chlo/);
+    await pass(4000);
+    expect(rows()).not.toContain('ben@qualisoft.example');
+    expect(side().querySelector('h2')!.textContent).toContain('Chlo');
+    expect(said()).toContain('ben@qualisoft.example is removed from dev.');
+  });
+  test('after adding or removing someone, the next page misses nobody', async () => {
+    const one = world.people[2];
+    world.people = Array.from({ length: 60 }, (_, i) => ({ ...one, user_id: `9${i}`, name: `N${i}`, email: `p${String(i).padStart(3, '0')}@example.com` }));
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a person' }));
+    type(/^Email/, 'zoe@example.com'); type(/^First/, 'Z'); type(/^Last/, 'Z');
+    fireEvent.click(button('Add and send the email')!);
+    await pass(3000);
+    openPerson(/^N3p/);
+    fireEvent.click(button('Remove from dev…')!);
+    type(/^Type/, 'p003@example.com');
+    fireEvent.click(button('Remove from dev')!);
+    await pass(4000);
+    fireEvent.click(screen.getByRole('button', { name: /Show more/ }));
+    await pass(100);
+    expect(rows().toSorted()).toEqual(world.people.map((p) => p.email).toSorted());
+    expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull();
+  });
+});
+
+test('the history never shows a server\'s late answer under another', async () => {
+  const entry = (name: string): HistoryEntry => ({ id: name, actor: 'a', action: 'person.remove', server: name, target: `on-${name}@example.com`, result: 'done', at: NOW.toISOString(), detail: {} });
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const slow = url.includes('server=one');
+    await new Promise((resolve) => setTimeout(resolve, slow ? 1000 : 100));
+    return Response.json([entry(slow ? 'prod' : 'dev')]);
+  }));
+  render(<History servers={[{ id: 'one', environment: 'prod', domain: 'a' }, { id: 'two', environment: 'dev', domain: 'b' }]} initial={[]} pageSize={50} now={NOW.toISOString()} org="Example" logo={null} />);
+  fireEvent.click(screen.getByRole('button', { name: 'prod' }));
+  fireEvent.click(screen.getByRole('button', { name: 'dev' }));
+  await pass(3000);
+  expect(text()).toContain('on-dev@example.com');
+  expect(text()).not.toContain('on-prod@example.com');
+});

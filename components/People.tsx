@@ -26,77 +26,100 @@ export function People({ initial, org, logo, wanted }: Props) {
   const { state, now, link } = useServers(initial);
   const { server, choose, key } = useServerChoice(state.servers, wanted, state.servers[0]);
   const problem = !server ? null : !server.reachable ? 'not_reachable' : server.coreVersion && !server.operations.includes('people.list') ? 'too_old' : null;
+  // Once shown, the page stays while the server is silent: a change may still
+  // be on its way, and its answer must not get lost.
+  const shown = useRef<string | null>(null);
+  if (server?.coreVersion && !problem) shown.current = server.id;
   return (
     <>
       <Bar org={org} logo={logo} here="people" server={key}>
         {server && <ServerChoices servers={state.servers} link={link} value={key} onChange={choose} />}
       </Bar>
-      {!server || problem || !server.coreVersion ? (
+      {!server || shown.current !== server.id ? (
         <main className="page plain">
           <Notice link={link} now={now} state={state} server={server} />
           <h1>{server ? `People on ${server.environment}` : 'No servers yet'}</h1>
           {server ? <p className="sub">{problem ? why(problem) : 'Waiting for its first report.'}</p>
             : <p><NextLink className="btn main" href="/servers">Add a server</NextLink></p>}
         </main>
-      ) : <PeopleOn key={server.id} server={server} notice={<Notice link={link} now={now} state={state} server={server} />} />}
+      ) : <PeopleOn key={server.id} server={server} silent={problem ?? (server.coreVersion ? null : 'not_reachable')} notice={<Notice link={link} now={now} state={state} server={server} />} />}
     </>
   );
 }
 
-function PeopleOn({ server, notice }: { server: ServerState; notice: React.ReactNode }) {
+// `about` is whose card it belongs in: someone's id, 'add' or 'signup'.
+// Anywhere else it is shown with `who`, unless the text already says who.
+type Told = NonNullable<Message> & { about: string; who?: string };
+
+function PeopleOn({ server, silent, notice }: { server: ServerState; silent: string | null; notice: React.ReactNode }) {
   const env = server.environment;
   const [group, setGroup] = useState<Group>('team');
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<string | null>(null); // 'add', or someone's id
-  const [message, setMessage] = useState<Message>(null);
-  const { people, total, refused, setup, counts, more, showMore, reread, setSetup, count, reload } = usePeople(server.id, group, search.trim());
+  const [message, setMessage] = useState<Told | null>(null);
+  const { people, total, unknown, refused, setup, counts, more, hasMore, showMore, reread, rereadSignup, forget, setSetup, count, reload } = usePeople(server.id, group, search.trim(), silent !== null);
   const { busy, run } = useChange(server.id);
   const page = useRef<HTMLElement>(null);
+  const latestOpen = useRef(open);
+  latestOpen.current = open;
   const row = (id: string) => page.current?.querySelector<HTMLElement>(`[data-person="${CSS.escape(id)}"]`);
 
   const person = people?.find(({ user_id }) => user_id === open);
-  const side = open === 'add' || person ? open : null;
-  const show = (next: string | null) => { setOpen(next); setMessage(null); };
+  const side = !silent && (open === 'add' || person) ? open : null;
+  // What was said goes away with the next step, unless it was about someone
+  // else than the one who was open: nobody may have seen that yet.
+  const show = (next: string | null) => {
+    setOpen(next);
+    setMessage((old) => (old && (old.about === next || (open !== null && old.about !== open)) ? old : null));
+  };
   useSide(page, side, (id) => (id === 'add' ? '[data-add]' : `[data-person="${id}"] button`), () => show(null));
   const canChange = server.access !== 'view';
   const apps = setup === null ? undefined : setup.apps;
 
-  const bad = (outcome: Outcome, email?: string): Message => (outcome.state === 'done' ? null : { good: false, text: why(outcome.code, email) });
+  const bad = (outcome: Outcome, about: string, who: string, read = true): Told | null => (outcome.state === 'done' ? null
+    : { good: false, about, who, text: why(outcome.state === 'unconfirmed' && !read && outcome.code === 'unconfirmed' ? 'unread' : outcome.code, who) });
+  const here = side ?? 'signup';
+  const elsewhere: Message = message && message.about !== here ? { ...message, text: message.who ? <>{message.who}: {message.text}</> : message.text } : null;
+  const inCard = message?.about === here ? message : null;
   // Changes one person, then reads them again, whatever the answer was.
   async function changePerson(who: Person, label: string, op: string, more: object, done: Message) {
     setMessage(null);
-    const outcome = await run(label, op, { user_id: who.user_id, email: who.email, ...more }, { after: () => reread(who) });
-    setMessage(outcome.state === 'done' ? done : bad(outcome, who.email));
+    let read = true;
+    const outcome = await run(label, op, { user_id: who.user_id, email: who.email, ...more }, { async after() { read = await reread(who); } });
+    setMessage(outcome.state === 'done' ? done && { ...done, about: who.user_id } : bad(outcome, who.user_id, who.email, read));
   }
   async function remove(who: Person, typed: string) {
     setMessage(null);
+    let read = true;
     const outcome = await run('remove', 'person.remove', { user_id: who.user_id, email: who.email }, {
       typed, async after({ state }) {
-        if (state === 'done') { await fold(row(who.user_id)); count(-1); }
-        await reread(who);
+        if (state !== 'done') { read = await reread(who); return; }
+        await fold(row(who.user_id));
+        forget(who.user_id);
+        count(-1);
       },
     });
-    if (outcome.state !== 'done') return setMessage(bad(outcome, who.email));
-    setOpen(null);
-    setMessage({ good: true, text: <>{who.email} is removed from {env}.</> });
+    if (outcome.state !== 'done') return setMessage(bad(outcome, who.user_id, who.email, read));
+    setOpen((now) => (now === who.user_id ? null : now));
+    setMessage({ good: true, about: who.user_id, text: <>{who.email} is removed from {env}.</> });
   }
   async function add({ email, given_name, family_name, roles }: NewPerson) {
     setMessage(null);
     const outcome = await run('add', 'person.add', { email, given_name, family_name, roles }, {
       async after(got) {
         if (got.state !== 'done') return;
-        await reread({ user_id: got.result.user_id, email, team: true });
         count(1);
+        if (!await reread({ user_id: got.result.user_id, email, team: true }, true)) reload();
       },
     });
     if (outcome.state !== 'done') {
       if (outcome.state === 'unconfirmed') reload();
-      return setMessage(bad(outcome, email));
+      return setMessage(bad(outcome, 'add', email));
     }
     const { user_id, email_sent, roles_failed } = outcome.result;
-    if (group !== 'team') setGroup('team');
-    setOpen(user_id);
+    if (latestOpen.current === 'add') { setGroup('team'); setOpen(user_id); }
     setMessage({
+      about: user_id,
       good: email_sent && !roles_failed.length,
       text: <>
         {email_sent ? <>Added, and the email is on its way to {email}.</> : <>Added, but no email went out. On the server: <code>quarantine user invite {email}</code></>}
@@ -105,8 +128,26 @@ function PeopleOn({ server, notice }: { server: ServerState; notice: React.React
     });
   }
 
+  async function setSignup(next: boolean, typed?: string) {
+    setMessage(null);
+    const outcome = await run('signup', 'signup.set', { open: next }, { typed, async after({ state }) { if (state !== 'done') await rereadSignup(); } });
+    if (outcome.state === 'done') setSetup({ apps: setup?.apps ?? null, signup: outcome.result });
+    setMessage(bad(outcome, 'signup', 'Sign-up'));
+  }
+
   const tab = (value: Group, label: string) => ({ value, label: counts[value] === undefined ? label : `${label} ${counts[value]}` });
-  const overview = <About server={server} setup={setup} canChange={canChange} busy={busy} run={run} setSetup={setSetup} />;
+  const overview = <About server={server} setup={setup} canChange={canChange} busy={busy} message={inCard?.about === 'signup' ? inCard : null} onSet={setSignup} />;
+  if (silent) {
+    return (
+      <main className="page plain">
+        {notice}
+        <h1>People on {env}</h1>
+        <p className="sub">{why(silent)}</p>
+        {busy && <p className="sub">A change was on its way. How it ended shows here.</p>}
+        <Said message={message && (elsewhere ?? { ...message, text: message.who ? <>{message.who}: {message.text}</> : message.text })} />
+      </main>
+    );
+  }
   return (
     <main className={`page ${side ? 'open' : ''}`} ref={page}>
       <div className="head">
@@ -119,24 +160,25 @@ function PeopleOn({ server, notice }: { server: ServerState; notice: React.React
           <Choices name="Which people" value={group} onChange={(next) => { setGroup(next as Group); show(null); }} choices={[tab('team', 'Team'), tab('apps', 'Signed up through apps')]} />
           <input className="field" type="search" aria-label="Search by name or email" placeholder="Name or email" maxLength={100} value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
-        {!side && <Said message={message} />}
+        <Said message={elsewhere} />
         {refused ? <div className="empty"><p>{why(refused)}</p><button className="btn" onClick={reload}>Try again</button></div>
           : !people ? <Reading env={env} />
           : people.length === 0 ? <div className="empty"><p>{search.trim() ? 'Nobody matches.' : group === 'team' ? 'Nobody yet.' : 'Nobody signed up through an app that keeps its own people.'}</p></div>
           : (
             <ul className="people">
-              {people.map((one) => <Row key={one.user_id} person={one} apps={apps} selected={one.user_id === side} onSelect={() => show(one.user_id)} />)}
+              {people.map((one) => <Row key={one.user_id} person={one} known={!unknown.has(one.user_id)} apps={apps} selected={one.user_id === side} onSelect={() => show(one.user_id)} />)}
             </ul>
           )}
-        {people && people.length > 0 && people.length < total && (
+        {people && people.length > 0 && hasMore && (
           <button className="btn" onClick={showMore} disabled={more}>{more ? 'Reading…' : `Show more (${people.length} of ${total})`}</button>
         )}
       </section>
       <div className="below">{overview}</div>
       <aside aria-label="Details"><div className="slide">
-        {open === 'add' && canChange ? <AddPerson environment={env} apps={apps} busy={busy} message={message} onAdd={add} onClose={() => show(null)} />
+        {open === 'add' && canChange ? <AddPerson environment={env} apps={apps} busy={busy} message={inCard} onAdd={add} onClose={() => show(null)} />
           : person ? (
-            <PersonDetails key={person.user_id} person={person} apps={apps} environment={env} canChange={canChange} busy={busy} message={message}
+            <PersonDetails key={person.user_id} person={person} apps={apps} environment={env} canChange={canChange} busy={busy} message={inCard}
+              known={!unknown.has(person.user_id)} onRead={() => reread(person)}
               onRole={(app: App, role, on) => changePerson(person, `${app.app} ${role}`, on ? 'person.grant' : 'person.revoke', { app: app.app, role }, null)}
               onInvite={() => changePerson(person, 'invite', 'person.invite', {}, { good: true, text: <>The email is on its way to {person.email}.</> })}
               onRemove={(typed) => remove(person, typed)} onClose={() => show(null)} />
@@ -161,7 +203,7 @@ function rolesOf(person: Person, apps: App[] | null | undefined): string {
   return [...names].map(([title, roles]) => (roles.length ? `${title} (${roles.join(', ')})` : title)).join(', ');
 }
 
-function Row({ person, apps, selected, onSelect }: { person: Person; apps: App[] | null | undefined; selected: boolean; onSelect(): void }) {
+function Row({ person, known, apps, selected, onSelect }: { person: Person; known: boolean; apps: App[] | null | undefined; selected: boolean; onSelect(): void }) {
   const item = useRef<HTMLLIElement>(null);
   const isNew = useRef(false);
   // Only someone who joins a list that is already there rises.
@@ -176,7 +218,7 @@ function Row({ person, apps, selected, onSelect }: { person: Person; apps: App[]
     <li ref={item} data-person={person.user_id}>
       <button onClick={onSelect} aria-pressed={selected}>
         <span className="who"><b>{person.name || person.email}</b><small>{person.email}</small></span>
-        <span className="what"><Flags person={person} />{roles && <span className="roles">{roles}</span>}</span>
+        <span className="what"><Flags person={person} />{!known ? <span className="pill unexpected">May have changed</span> : roles && <span className="roles">{roles}</span>}</span>
         <ChevronRight className="i" aria-hidden />
       </button>
     </li>
@@ -184,20 +226,16 @@ function Row({ person, apps, selected, onSelect }: { person: Person; apps: App[]
 }
 
 // Beside the list while nobody is chosen: sign-up, and what the panel may do.
-function About({ server, setup, canChange, busy, run, setSetup }: {
-  server: ServerState; setup: SetupView | null; canChange: boolean; busy: string | null; run: ReturnType<typeof useChange>['run']; setSetup(next: SetupView): void;
+function About({ server, setup, canChange, busy, message, onSet }: {
+  server: ServerState; setup: SetupView | null; canChange: boolean; busy: string | null; message: Message; onSet(open: boolean, typed?: string): Promise<void>;
 }) {
   const env = server.environment;
   const [asking, setAsking] = useState(false);
-  const [message, setMessage] = useState<Message>(null);
   const signup = setup?.signup;
   const console_ = server.components.find(({ name }) => name === 'zitadel')?.url;
   async function set(open: boolean, typed?: string) {
-    setMessage(null);
-    const outcome = await run('signup', 'signup.set', { open }, { typed });
+    await onSet(open, typed);
     setAsking(false);
-    if (outcome.state === 'done') setSetup({ ...setup!, signup: outcome.result });
-    else setMessage({ good: false, text: why(outcome.code) });
   }
   const type = mustType('signup.set', { open: !signup?.open }, env);
   return (
