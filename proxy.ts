@@ -1,7 +1,7 @@
 // Security headers for every page. Who may see a page is checked in the page
 // itself (lib/identity.ts), not here.
 import { NextResponse, type NextRequest } from 'next/server';
-import { orgLogoUrl } from './lib/settings.ts';
+import { githubSite, orgLogoUrl } from './lib/settings.ts';
 
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
@@ -12,7 +12,7 @@ export function proxy(request: NextRequest) {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data:${logo ? ` ${new URL(logo).origin}` : ''}`,
-    "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+    "object-src 'none'", "base-uri 'none'", `form-action 'self' ${new URL(githubSite()).origin}` /* to connect it */, "frame-ancestors 'none'",
   ].join('; ');
   const headers = new Headers(request.headers);
   headers.set('content-security-policy', policy); // Next puts the nonce on its scripts

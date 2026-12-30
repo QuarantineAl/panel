@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { connect } from '../lib/db.ts';
 import { createJoinCode } from '../lib/servers.ts';
-import { demoServer } from './demo.mjs';
+import { container, demoServer, SERVICES } from './demo.mjs';
+import { startFakeGitHub } from './fake-github.mjs';
 import { startFakeHost } from './fake-host.mjs';
 import { demoPeople } from './fake-people.mjs';
 import { ACCESS_TOKEN, CLIENT_ID, PROJECT_ID, startFakeLogin } from './fake-login.mjs';
@@ -41,7 +42,10 @@ export async function startDev({ port = 4400 } = {}) {
 
     const login = await startFakeLogin();
     stops.push(() => login.close());
+    const github = await startFakeGitHub();
+    stops.push(() => github.close());
     const env = {
+      GITHUB_API: github.url, GITHUB_SITE: github.url, PANEL_ENCRYPTION_KEY: 'k'.repeat(32),
       DATABASE_HOST: '127.0.0.1', DATABASE_PORT: dbPort, DATABASE_NAME: 'postgres', DATABASE_USER: 'postgres', DATABASE_PASSWORD: 'dev',
       OIDC_ISSUER: login.issuer, OIDC_CLIENT_ID: CLIENT_ID, OIDC_PROJECT_ID: PROJECT_ID,
       PANEL_URL: `http://localhost:${port}`, PANEL_ORG_TITLE: 'QualiSoft',
@@ -76,7 +80,7 @@ export async function startDev({ port = 4400 } = {}) {
 
     /** @type {Record<string, any>} */
     const servers = {};
-    for (const [name, domain, off, access] of [['prod', 'qualisoft.example', ['booking', 'notify', 'listmonk', 'searxng', 'portainer'], 'view'], ['dev', 'dev.qualisoft.example', ['vpn', 'portainer'], 'people']]) {
+    for (const [name, domain, off, access] of [['prod', 'qualisoft.example', ['booking', 'notify', 'listmonk', 'searxng', 'portainer'], 'view'], ['dev', 'dev.qualisoft.example', ['vpn', 'portainer'], 'manage']]) {
       const folder = mkdtempSync(join(tmpdir(), 'panel-'));
       const report = demoServer(name, domain, off, access);
       const world = demoPeople();
@@ -89,7 +93,14 @@ export async function startDev({ port = 4400 } = {}) {
       const startAgent = () => run('agent', root, ['agent/main.ts'], { PANEL_API_SOCKET: join(folder, 's'), PANELS_FILE: join(folder, 'panels.json') });
       servers[name] = { report, world, startAgent, stopAgent: startAgent(), component: (n) => report.components.find((c) => c.name === n) };
     }
-    return { url: `http://localhost:${port}`, session, login, servers, stop };
+    // What a run that worked changes on its server.
+    github.world.onDone = ({ inputs, conclusion }) => {
+      if (conclusion !== 'success') return;
+      const one = servers[inputs.environment].component(inputs.app);
+      if (inputs.action === 'off') Object.assign(one, { wanted: false, services: [], containers: [] });
+      else Object.assign(one, { wanted: true, version: inputs.version, services: SERVICES[one.name], containers: SERVICES[one.name].map((s) => container(s)) });
+    };
+    return { url: `http://localhost:${port}`, session, login, github: github.world, servers, stop };
   } catch (error) {
     await stop();
     throw error;
@@ -102,6 +113,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   dev.servers.prod.component('uptime-kuma').containers[0].health = 'unhealthy';
   dev.servers.dev.component('notify').containers[1].health = 'starting';
   dev.servers.dev.component('listmonk').containers = [];
+  dev.github.stepMs = 4_000;
+  dev.servers.prod.report.access = 'manage';
   console.log(`open ${dev.url}`);
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => dev.stop().then(() => process.exit(0)));
 }

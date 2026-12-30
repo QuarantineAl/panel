@@ -222,7 +222,8 @@ test('a newer deploy took its place in the line', async () => {
   const run = started()[0];
   Object.assign(run, { status: 'completed', conclusion: 'cancelled' });
   run.jobs.forEach((job: any, i: number) => Object.assign(job, { status: 'completed', conclusion: ['success', 'success', 'cancelled', 'skipped'][i] }));
-  expect(await newestChange(db, id)).toMatchObject({ result: 'replaced' });
+  expect(await newestChange(db, id)).toMatchObject({ result: 'replaced', undo: null });
+  expect(await repeatChange(db, asking(), id)).toEqual({ refused: 'changed' });
 });
 
 test('the panel restarts in the middle: the change is picked up again', async () => {
@@ -237,4 +238,28 @@ test('the panel restarts in the middle: the change is picked up again', async ()
   run.jobs.forEach((job: any) => Object.assign(job, { status: 'completed', conclusion: 'success' }));
   await followChanges(db);
   expect((await listHistory(db, { limit: 1 }))[0].result).toBe('done');
+});
+
+test('undo after a failed deploy: the server went back by itself, and git must too', async () => {
+  const id = await server();
+  github.world.fail = 'deploy';
+  await change(id);
+  const { undo } = await settled(id);
+  expect(undo).toEqual({ action: 'off', version: '' });
+  github.world.fail = null;
+  expect(await change(id, { action: 'version', version: '1' })).toEqual({ refused: 'changed' });
+  expect(await change(id, { ...undo })).toHaveProperty('id');
+  expect(started().at(-1).inputs).toMatchObject({ action: 'off', app: 'n8n' });
+  expect(await settled(id)).toMatchObject({ result: 'done' });
+  expect(await change(id, { action: 'off' })).toEqual({ refused: 'changed' }); // only once
+});
+
+test('GitHub does not answer: the page does not wait for it', async () => {
+  const id = await server();
+  await change(id);
+  again();
+  github.world.hang = true;
+  const from = Date.now();
+  expect(await newestChange(db, id, 100)).toMatchObject({ app: 'n8n' });
+  expect(Date.now() - from).toBeLessThan(1_000);
 });

@@ -7,14 +7,13 @@ import { z } from 'zod';
 import type { Db } from './db.ts';
 import { addEntry } from './history.ts';
 import type { Admin } from './identity.ts';
-import { orgTitle, panelUrl } from './settings.ts';
+import { githubSite, orgTitle, panelUrl } from './settings.ts';
 import { hasVault, seal, unseal } from './vault.ts';
 
 export const WORKFLOW = 'change.yml';
 const API_VERSION = '2026-03-10';
 const STATE_MS = 3600_000; // GitHub's own limit for creating an app
 const api = () => process.env.GITHUB_API ?? 'https://api.github.com';
-export const githubSite = () => process.env.GITHUB_SITE ?? 'https://github.com';
 
 // down: ask again later. refused: the app is gone, or may not do this.
 export type GitHubProblem = 'github_down' | 'github_refused';

@@ -1,0 +1,142 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { ComponentChange, reason } from '../components/ComponentChange.tsx';
+import type { ChangeView, Step } from '../lib/components.ts';
+import type { NodeView, ServerState } from '../lib/view.ts';
+
+const actions = vi.hoisted(() => ({ changeComponent: vi.fn(), stop: vi.fn(), repeat: vi.fn() }));
+vi.mock('../app/components/actions.ts', () => actions);
+const NOW = Date.parse('2026-12-31T10:00:00Z');
+const c = (over: object = {}) => ({
+  name: 'n8n', title: 'n8n', category: 'tools', state: 'running', why: [], needs: [], containers: [], version: '', default_version: '1.2', lock: '', start_note: '', always_on: false, url: '', summary: '', since: null, ...over,
+}) as unknown as NodeView;
+const OFF = { state: 'off' };
+const server = (one: NodeView, over: object = {}) => ({
+  id: 'one', environment: 'dev', access: 'manage', operations: ['deploy.pending'], components: [one, c({ name: 'shop', title: 'Shop', needs: ['garage'] })], ...over,
+}) as unknown as ServerState;
+const steps = (...states: Step['state'][]): Step[] => states.map((state, i) => ({ name: (['allow', 'write', 'deploy', 'save'] as const)[i], state, startedAt: null }));
+const change = (over: Partial<ChangeView> = {}): ChangeView => ({
+  id: 'x', app: 'n8n', action: 'on', version: '', askedAt: '2026-12-31T09:58:00Z', finishedAt: '2026-12-31T09:59:00Z', result: 'failed', failedStep: 'deploy',
+  steps: steps('done', 'done', 'failed'), url: 'https://github.example/runs/1', log: [], silent: false, undo: { action: 'off', version: '' }, ...over,
+});
+const refresh = vi.fn(async () => {});
+const show = (one = c(OFF), { on = {}, connected = true, newest = null as ChangeView | null, current = true } = {}) =>
+  render(<ComponentChange server={server(one, on)} current={current} now={NOW} c={one} job={{ connected, change: newest }} refresh={refresh} onSelect={() => {}} />);
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+const press = (name: string) => act(async () => { fireEvent.click(button(name)); });
+const text = () => document.body.textContent!;
+
+beforeEach(() => { for (const one of Object.values(actions)) one.mockReset().mockResolvedValue({}); vi.stubGlobal('fetch', vi.fn(async () => Response.json({ refused: 'no_answer' }))); });
+afterEach(cleanup);
+
+test.each([
+  ['an older platform', { operations: ['status'] }, true, 'quarantine app add n8n'],
+  ['GitHub not connected', {}, false, 'connect GitHub'],
+  ['a level below manage', { access: 'people' }, true, 'quarantine panel access manage'],
+])('%s: the command, and no button', (_, on, connected, says) => {
+  show(c(OFF), { on, connected });
+  expect(text()).toContain(says);
+  expect(text()).toContain('quarantine app add n8n');
+  expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
+});
+
+test('what must be known before turning on is there before the button', () => {
+  show(c({ ...OFF, start_note: 'The first visitor chooses the password.' }));
+  expect(text()).toMatch(/first visitor chooses the password.*Turn on/);
+});
+
+test('refused: says why', async () => {
+  actions.changeComponent.mockResolvedValue({ refused: 'busy' });
+  show();
+  await press('Turn on');
+  expect(actions.changeComponent).toHaveBeenCalledWith('one', { action: 'on', app: 'n8n', version: '', expect: '' }, undefined);
+  expect(screen.getByRole('alert').textContent).toContain('Another change is running');
+});
+
+test('the answer got lost: does not say that it failed', async () => {
+  actions.changeComponent.mockRejectedValue(new Error('network'));
+  show();
+  await press('Turn on');
+  expect(screen.getByRole('alert').textContent).toContain("can't tell how this ended");
+});
+
+test('turning off something others use needs its name', async () => {
+  show(c({ name: 'garage', title: 'Garage' }));
+  await press('Turn off…');
+  expect(text()).toContain('Shop uses it and will stop working right');
+  expect(button('Turn off on dev').disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText(/^Type/), { target: { value: 'garage' } });
+  await press('Turn off on dev');
+  expect(actions.changeComponent).toHaveBeenCalledWith('one', expect.objectContaining({ action: 'off', app: 'garage' }), 'garage');
+});
+
+test('the same version is no change; an empty one is the default', async () => {
+  show(c({ version: '1.1' }));
+  await press('Change version…');
+  expect(button('Change the version').disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Version'), { target: { value: '' } });
+  await press('Change the version');
+  expect(actions.changeComponent).toHaveBeenCalledWith('one', expect.objectContaining({ action: 'version', version: '' }), '');
+});
+
+test('a component whose version the platform decides has no version button', () => {
+  show(c({ default_version: '' }));
+  expect(screen.queryByRole('button', { name: 'Change version…' })).toBeNull();
+});
+
+test('another change runs: no buttons', () => {
+  show(c(OFF), { newest: change({ app: 'shop', result: null }) });
+  expect(text()).toContain('Another change is running on dev');
+  expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
+});
+
+test('a server that is gone takes nothing', () => {
+  show(c(OFF), { current: false });
+  expect(button('Turn on').disabled).toBe(true);
+});
+
+test('a failed deploy: the reason, undo and try again', async () => {
+  show(c(OFF), { newest: change({ log: ['pulling', '[quarantine] ERROR: n8n is not healthy', '##[error]Process completed with exit code 1.'] }) });
+  expect(screen.getByRole('alert').textContent).toBe('n8n is not healthy');
+  await press('Try again');
+  expect(actions.repeat).toHaveBeenCalledWith('one');
+  await press('Undo');
+  expect(actions.changeComponent).toHaveBeenCalledWith('one', { action: 'off', app: 'n8n', version: '', expect: '' }, undefined);
+});
+
+test('refused before it was saved: nothing changed, and it can be asked again', () => {
+  show(c(OFF), { newest: change({ failedStep: 'write', undo: null, steps: steps('done', 'failed') }) });
+  expect(text()).toContain('Nothing was changed');
+  expect(button('Turn on')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+});
+
+test('a later deploy did it after all: no old failure', () => {
+  show(c(), { newest: change() });
+  expect(text()).not.toContain('Not turned on');
+  expect(button('Turn off…')).toBeTruthy();
+});
+
+test('secrets not saved: it is on, and says what is left', () => {
+  show(c(), { newest: change({ failedStep: 'save', steps: steps('done', 'done', 'done', 'failed') }) });
+  expect(text()).toContain('Turned on');
+  expect(text()).toContain('its new passwords are not in git yet');
+  expect(button('Try again')).toBeTruthy();
+});
+
+test('GitHub does not answer while it runs', () => {
+  show(c(OFF), { newest: change({ result: null, silent: true, steps: steps('done', 'done', 'running') }) });
+  expect(text()).toContain('The change goes on without this page');
+});
+
+test('texts from outside are only text', () => {
+  show(c({ ...OFF, start_note: '<img src=x>' }), { newest: change({ log: ['ERROR: <img src=x>'] }) });
+  expect(document.querySelector('img')).toBeNull();
+});
+
+test('the reason in a log', () => {
+  expect(reason(['ERROR: first', 'ERROR: last', '##[error]Process completed with exit code 1.'])).toBe('last');
+  expect(reason(['##[error]The runner was lost'])).toBe('The runner was lost');
+  expect(reason(['hello'])).toBeNull();
+});

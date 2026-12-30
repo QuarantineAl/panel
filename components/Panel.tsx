@@ -12,6 +12,7 @@ import { ServerMap } from './Map.tsx';
 import { morph, OUT, rise, still } from './motion.ts';
 import { TableView } from './TableView.tsx';
 import { span } from './time.ts';
+import { useComponentChange } from './useComponentChange.ts';
 import { useServers, type Link } from './useServers.ts';
 import { useSide } from './useSide.ts';
 
@@ -23,6 +24,7 @@ export function Panel({ initial, org, logo, wanted }: { initial: StateView; org:
   const page = useRef<HTMLElement>(null);
 
   const { server, choose, key } = useServerChoice(state.servers, wanted, state.servers[0]);
+  const { job, refresh } = useComponentChange(server);
   const selected = server?.components.some(({ name }) => name === chosen) ? chosen : null;
 
   useSide(page, selected, (name) => `[data-node="${name}"], [data-name="${name}"]`, () => setChosen(null));
@@ -59,7 +61,7 @@ export function Panel({ initial, org, logo, wanted }: { initial: StateView; org:
   }
 
   const current = link === 'ok' && isCurrent(server);
-  const props = { server, current, now, onSelect: setChosen };
+  const props = { server, current, now, onSelect: setChosen, job, refresh };
   const { title, sub } = heading(server, link, now);
   return (
     <>

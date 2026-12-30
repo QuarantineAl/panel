@@ -41,10 +41,20 @@ export async function startFakeGitHub() {
   const server = createServer(async (request, response) => {
     let text = '';
     for await (const chunk of request) text += chunk;
-    const body = text ? JSON.parse(text) : undefined;
     const path = request.url;
+    // GitHub's own pages: whoever comes creates, and installs, at once.
+    const back = (to) => response.writeHead(303, { location: to }).end();
+    if (path.startsWith('/organizations/')) {
+      const manifest = JSON.parse(new URLSearchParams(text).get('manifest'));
+      Object.assign(world, { manifest, setup: manifest.setup_url });
+      world.codes.add('good-code');
+      return back(`${manifest.redirect_url}?code=good-code&state=${new URL(path, 'http://x').searchParams.get('state')}`);
+    }
+    if (path.startsWith('/apps/')) return back(`${world.setup}?installation_id=5&setup_action=install`);
+    const body = text.startsWith('{') ? JSON.parse(text) : undefined;
     const send = (status, data) => response.writeHead(status, { 'content-type': 'application/json' }).end(data === undefined ? '' : JSON.stringify(data));
     world.asked.push(`${request.method} ${path}`);
+    if (world.hang) return undefined;
     if (world.down) return send(503, {});
     const code = path.match(/^\/app-manifests\/(.+)\/conversions$/)?.[1];
     if (code) {

@@ -49,6 +49,7 @@ export const CHANGES = {
   'signup.set': { args: z.object({ open: z.boolean() }), result: signup },
 };
 export type ReadOp = keyof typeof READS;
+export type Pending = z.infer<(typeof READS)['deploy.pending']['result']>;
 export type ChangeOp = keyof typeof CHANGES;
 export type Args<Op extends ReadOp | ChangeOp> = z.infer<(typeof READS & typeof CHANGES)[Op]['args']>;
 export type Result<Op extends ReadOp | ChangeOp> = z.infer<(typeof READS & typeof CHANGES)[Op]['result']>;

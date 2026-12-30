@@ -8,6 +8,7 @@ import { cancelRun, connection, findRun, GitHubError, readLog, readRun, repeatRu
 import { addEntry } from './history.ts';
 import { confirmAdmin, verifyAdmin, type Admin, type Refusal } from './identity.ts';
 import { ask } from './operations.ts';
+import type { Pending } from './messages.ts';
 import type { Asking } from './people.ts';
 import type { Component } from './report.ts';
 import { listServers, type ServerView } from './servers.ts';
@@ -57,7 +58,11 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
   const { action, app, version, expect } = parsed.data;
   const component = server.report.components.find(({ name }) => name === app);
   if (!component || lockOf(component, action)) return { refused: 'locked' };
-  if (component.wanted === (action === 'on')) return { refused: 'changed' };
+  // A failed deploy puts the server back, but git still has the change. So
+  // undoing it looks, from the server alone, like nothing to do.
+  const last = await newest(db, server.id);
+  const undo = last && last.app === app && wasSaved(last) ? inverse(last) : null;
+  if (component.wanted === (action === 'on') && !(undo?.action === action && undo.version === version)) return { refused: 'changed' };
   const needed = mustTypeForComponent(action, app, server.environment, usedBy(app, server.report.components).length > 0);
   if (needed !== null && !(typeof typed === 'string' && typed.trim().toLowerCase() === needed)) return { refused: 'typed' };
   // On prod, someone has seen the list of what comes along.
@@ -193,13 +198,15 @@ const inverse = (row: Row): ChangeView['undo'] =>
   !row.was_on ? { action: 'off', version: '' } : row.action === 'off' ? { action: 'on', version: row.was_version } : { action: 'version', version: row.was_version };
 
 // Steps before "write" changed nothing, so there is nothing to undo.
-const wasSaved = ({ result, failed_step }: Row) => result !== null && failed_step !== null && failed_step !== 'allow' && failed_step !== 'write';
+// Replaced by a newer deploy: that one has it.
+const wasSaved = ({ result, failed_step }: Row) => result !== null && result !== 'replaced' && failed_step !== null && failed_step !== 'allow' && failed_step !== 'write';
 
-// The newest change of a server, or null.
-export async function newestChange(db: Db, serverId: string): Promise<ChangeView | null> {
+// The newest change of a server, or null. Waits for GitHub only so long: then
+// it says what is known, and the next question has the rest.
+export async function newestChange(db: Db, serverId: string, wait = 4_000): Promise<ChangeView | null> {
   let row = await newest(db, serverId);
   if (!row) return null;
-  await look(db, row);
+  await Promise.race([look(db, row), new Promise((resolve) => setTimeout(resolve, wait))]);
   row = (await newest(db, serverId))!;
   const { steps, url, log, silent } = seenOf(row.id);
   return {
@@ -238,7 +245,7 @@ export async function repeatChange(db: Db, asking: Asking, serverId: unknown): P
   return {};
 }
 
-export async function readPending(db: Db, serverId: string) {
+export async function readPending(db: Db, serverId: string): Promise<Pending | { refused: string }> {
   const server = await byId(db, serverId);
   if (!server?.reachable) return { refused: 'not_reachable' };
   if (!server.report?.operations.includes('deploy.pending')) return { refused: 'too_old' };
