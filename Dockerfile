@@ -27,4 +27,6 @@ COPY --chown=node:node migrations ./migrations
 USER node
 EXPOSE 8080
 # Set ROLE to "panel" or "agent".
-CMD ["node", "start.mjs"]
+# Node takes 16 KB of headers, and the cookies of other apps on the same
+# domain come along with every request.
+CMD ["node", "--max-http-header-size=65536", "start.mjs"]
