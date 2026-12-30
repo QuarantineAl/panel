@@ -2,7 +2,7 @@
 // api`: one JSON line out, one JSON line back.
 import { createConnection } from 'node:net';
 
-// A big server's status is around 200 KB.
+// Far more than any real status; the panel itself takes 256 KB.
 const MAX_REPLY_BYTES = 4 * 1024 * 1024;
 
 export function requestHost(op: 'status', opts: { socketPath: string; timeoutMs: number }): Promise<unknown> {
