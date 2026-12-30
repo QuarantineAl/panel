@@ -1,16 +1,24 @@
 'use client';
 import { Moon, Sun } from 'lucide-react';
 import Link from 'next/link';
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { glide } from './motion.ts';
+import { useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { glide, MOVE, morph } from './motion.ts';
 
 export function Bar({ org, logo, children }: { org: string; logo: string | null; children?: ReactNode }) {
-  const toggle = () => {
+  // The new colors spread from the button.
+  const toggle = (event: MouseEvent<HTMLButtonElement>) => {
     const root = document.documentElement;
+    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+    const [x, y] = [left + width / 2, top + height / 2];
     const dark = getComputedStyle(root).colorScheme === 'dark'
       || (!root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
-    root.dataset.theme = dark ? 'light' : 'dark';
-    document.cookie = `theme=${root.dataset.theme}; path=/; max-age=31536000; samesite=lax`;
+    const theme = dark ? 'light' : 'dark';
+    const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    morph('theme', () => { root.dataset.theme = theme; }, {
+      ready: () => root.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] },
+        { duration: 480, easing: MOVE, fill: 'both', pseudoElement: '::view-transition-new(root)' }),
+    });
+    document.cookie = `theme=${theme}; path=/; max-age=31536000; samesite=lax`;
   };
   return (
     <header className="bar">

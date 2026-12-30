@@ -78,6 +78,7 @@ h2.gt{font-size:13px;line-height:18px;font-weight:500;color:var(--mute);margin-b
 .node{position:relative;z-index:2;display:flex;align-items:center;gap:10px;width:100%;min-width:0;min-height:58px;padding:10px;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:12px;transition:border-color .18s ease,background-color .2s ease,transform .14s var(--ease-out)}
 .node>*{transition:opacity .18s ease}
 .node:active{transform:scale(.98)}
+.node::after{content:'';position:absolute;inset:-1px;border:2px solid transparent;border-radius:inherit;opacity:0;pointer-events:none}
 .tile{position:relative;display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:9px;background:var(--soft);transition:background-color .2s ease,color .2s ease}
 .txt{min-width:0;display:block}
 .nm{display:block;font-weight:600;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -99,6 +100,28 @@ h2.gt{font-size:13px;line-height:18px;font-weight:500;color:var(--mute);margin-b
 .focus .node:not(.rel) .nm{color:var(--mute);font-weight:400}
 @media(hover:hover){.node:hover{border-color:var(--field)}.node.sel:hover{border-color:var(--accent)}}
 @keyframes spin{to{transform:rotate(1turn)}}
+
+/* opening, once: the wall is drawn around, and the boxes come in from the door */
+@keyframes arrive{from{opacity:0;transform:translateX(-14px) scale(.96)}}
+@keyframes appear{from{opacity:0}}
+@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.opening .wall{border-color:transparent}
+.draw{position:absolute;inset:-3px;width:calc(100% + 6px);height:calc(100% + 6px);overflow:visible;pointer-events:none}
+.draw rect{x:1.5px;y:1.5px;width:calc(100% - 3px);height:calc(100% - 3px);rx:26.5px;fill:none;stroke:var(--wall);stroke-width:3;stroke-dasharray:1;animation:draw .85s var(--ease-in-out) both}
+.gone .draw rect{stroke:var(--field)}
+.opening .node{animation:arrive .38s var(--ease-out) var(--in) backwards}
+.opening .outside{animation:appear .3s ease backwards}
+.opening .gt,.opening .addr{animation:appear .3s ease .12s backwards}
+.opening .lines{animation:appear .3s ease .55s backwards}
+
+/* one page state becomes another (motion.ts, morph) */
+::view-transition{pointer-events:none}
+::view-transition-group(*){animation-duration:.34s;animation-timing-function:var(--ease-in-out)}
+::view-transition-old(*),::view-transition-new(*){width:auto;height:100%} /* names don't stretch */
+::view-transition-old(root),::view-transition-new(root){animation-duration:.2s}
+[data-vt=theme]::view-transition-old(root),[data-vt=theme]::view-transition-new(root){animation:none;mix-blend-mode:normal}
+.beat{position:relative;display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--success)}
+.beat::after{content:'';position:absolute;inset:0;border-radius:50%;background:var(--success);opacity:0}
 .tray{margin-top:30px}
 .gone .wall{border-color:var(--field)}
 .gone .node{background:var(--canvas);border-color:var(--line)}
@@ -132,7 +155,7 @@ aside{min-width:0}.below{display:none}
 .meter{margin-top:12px}.meter div{display:flex;justify-content:space-between}
 .meter span{color:var(--mute);font-variant-numeric:tabular-nums}
 .meter i{display:block;height:4px;border-radius:2px;background:var(--soft);margin-top:7px;overflow:hidden}
-.meter i::after{content:'';display:block;height:100%;background:var(--ink);transform:scaleX(var(--v));transform-origin:0 0;transition:transform .28s var(--ease-in-out)}
+.meter i::after{animation:fill .7s var(--ease-out);content:'';display:block;height:100%;background:var(--ink);transform:scaleX(var(--v));transform-origin:0 0;transition:transform .28s var(--ease-in-out)}
 .issue{display:flex;gap:10px;align-items:center;width:100%;margin-top:10px;text-align:left;border:1px solid var(--danger);background:var(--danger-soft);border-radius:10px;padding:10px 12px}
 .issue span{flex:1}.issue small{display:block;font-size:13px;color:var(--danger)}
 .notice{grid-column:1/-1;display:flex;gap:12px;align-items:center;padding:12px 16px;margin-bottom:24px;border:1px solid var(--field);border-radius:10px;background:var(--soft)}
@@ -141,7 +164,8 @@ aside{min-width:0}.below{display:none}
 .tw{overflow-x:auto}table{width:100%;border-collapse:collapse}
 th{text-align:left;font-size:13px;font-weight:500;color:var(--mute);padding:0 14px 10px 0}
 td{padding:10px 14px 10px 0;border-top:1px solid var(--line);white-space:nowrap}
-td button{border:0;background:none;padding:4px 0;font-weight:600;text-decoration:underline;text-decoration-color:var(--field);text-underline-offset:4px}
+@keyframes fill{from{transform:scaleX(0)}}
+td button{display:flex;align-items:center;gap:10px;border:0;background:none;padding:4px 0;font-weight:600;text-decoration:underline;text-decoration-color:var(--field);text-underline-offset:4px}
 
 
 /* icons for one theme */
@@ -163,7 +187,7 @@ code { font: .9em var(--mono); overflow-wrap: anywhere; }
 .act .cli { margin: 8px 0 18px; }
 .act .cli:last-child { margin-bottom: 0; }
 .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-td button { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+td button { max-width: 280px; } td .nm { min-width: 0; } td .tile { width: 26px; height: 26px; border-radius: 7px; } td .tile svg.i { width: 15px; height: 15px; }
 .issue span { min-width: 0; overflow-wrap: anywhere; }
 
 /* pages without a map */
@@ -192,7 +216,7 @@ td button { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
   .bar .icon-btn,.bar .btn{order:1}.bar .seg{order:2}
   .page{padding:22px 16px}
   .map{padding:0}.outside,.lines{display:none}
-  .wall{padding:26px 14px 16px;border-radius:22px}.addr{left:18px}
+  .wall{padding:26px 14px 16px;border-radius:22px}.draw rect{rx:20.5px}.addr{left:18px}
   .gate{position:static;width:auto;padding:0;background:none;margin-bottom:24px}
   .gate .node{width:100%;flex-direction:row;align-items:center}
   .inside{grid-template-columns:minmax(0,1fr);gap:28px}.cells,.stack{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}

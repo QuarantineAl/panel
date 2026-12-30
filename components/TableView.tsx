@@ -1,5 +1,6 @@
 import { LABELS } from '../lib/state.ts';
 import type { ServerState } from '../lib/view.ts';
+import { Tile } from './icons.tsx';
 
 export function TableView({ server, current, onSelect }: { server: ServerState; current: boolean; onSelect(name: string): void }) {
   const title = (name: string) => server.components.find((c) => c.name === name)?.title ?? name;
@@ -10,7 +11,7 @@ export function TableView({ server, current, onSelect }: { server: ServerState; 
         <tbody>
           {server.components.map((c) => (
             <tr key={c.name}>
-              <td><button data-name={c.name} title={c.title} onClick={() => onSelect(c.name)}>{c.title}</button></td>
+              <td><button data-name={c.name} title={c.title} onClick={() => onSelect(c.name)}><Tile name={c.name} category={c.category} /><span className="nm">{c.title}</span></button></td>
               <td><span className={`pill ${current ? c.state : ''}`}>{LABELS[c.state]}</span></td>
               <td>{c.url && c.state !== 'off' && <a href={c.url} target="_blank" rel="noreferrer">{new URL(c.url).hostname}</a>}</td>
               <td>{c.version}</td>

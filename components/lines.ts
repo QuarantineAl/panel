@@ -1,7 +1,7 @@
 // Draws how a component is connected: right-angled lines through the gaps
 // between the boxes.
 import type { NodeView } from '../lib/view.ts';
-import { OUT, still } from './motion.ts';
+import { glow, OUT, still } from './motion.ts';
 
 type Point = [number, number];
 export type Box = { l: number; r: number; t: number; b: number; m: number };
@@ -54,9 +54,11 @@ type Drawing = {
   id: string | null;
   chosen: boolean; // selected, not only pointed at
   current: boolean;
+  grow: boolean; // draw the lines on, and not just show them
+  touch: boolean; // light up what they reach
 };
 
-export function drawLines({ svg, map, nodes, components, id, chosen, current }: Drawing) {
+export function drawLines({ svg, map, nodes, components, id, chosen, current, grow, touch }: Drawing) {
   svg.replaceChildren();
   const entry = nodes.get('traefik');
   if (!entry || getComputedStyle(svg).display === 'none') return;
@@ -71,17 +73,21 @@ export function drawLines({ svg, map, nodes, components, id, chosen, current }: 
     svg.append(path);
     if (still()) return;
     const length = path.getTotalLength();
-    if (drawn) {
+    if (drawn && grow) {
       path.animate([{ strokeDasharray: `${length} ${length}`, strokeDashoffset: length }, { strokeDasharray: `${length} ${length}`, strokeDashoffset: 0 }], { duration: 280, easing: OUT });
     }
     if (!flowing) return;
-    const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    dot.setAttribute('r', '3.5');
-    dot.style.offsetPath = `path("${d}")`;
-    dot.style.offsetRotate = '0deg';
-    svg.append(dot);
-    dot.animate([{ offsetDistance: '0%', opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.88 }, { offsetDistance: '100%', opacity: 0 }],
-      { duration: Math.max(1100, length * 3.2), iterations: Infinity, delay: 240, fill: 'backwards' });
+    // A comet: a head, and a tail of smaller dots just behind it.
+    [3.5, 2.8, 2.2, 1.6].forEach((r, i) => {
+      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      dot.setAttribute('r', `${r}`);
+      dot.style.offsetPath = `path("${d}")`;
+      dot.style.offsetRotate = '0deg';
+      svg.append(dot);
+      const bright = 1 - i * 0.24;
+      dot.animate([{ offsetDistance: '0%', opacity: 0 }, { opacity: bright, offset: 0.12 }, { opacity: bright, offset: 0.88 }, { offsetDistance: '100%', opacity: 0 }],
+        { duration: Math.max(1100, length * 3.2), iterations: Infinity, delay: 240 + i * 26, fill: 'backwards' });
+    });
   };
 
   add(`M58 ${door.m}L${door.l - 3} ${door.m}`, { flowing: current, drawn: false, color: current ? '' : 'var(--field)' });
@@ -111,6 +117,11 @@ export function drawLines({ svg, map, nodes, components, id, chosen, current }: 
     return trace([[x.r - 30, x.b], [x.r - 30, x.b + 10], [gutter, x.b + 10], [gutter, y.m], [y.l, y.m]]);
   };
 
+  if (touch) {
+    for (const name of relatedTo(one.name, components)) {
+      if (name !== one.name && nodes.has(name) && byName.get(name)?.state !== 'off') glow(nodes.get(name)!, 'var(--accent)', grow ? 170 : 0);
+    }
+  }
   if (one.name === 'traefik') return on.filter(({ url }) => url).forEach((c) => add(fromDoor(c), { flowing: flows(c) }));
   if (one.url) add(fromDoor(one), { flowing: flows(byName.get('traefik')) });
   on.filter(({ name }) => one.needs.includes(name)).forEach((c) => add(between(one, c), { flowing: flows(c) }));
