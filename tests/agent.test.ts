@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { requestHost } from '../agent/socket.ts';
-import { createTick, every, readPanels, type Panel } from '../agent/tick.ts';
+import { createTick, every, readPanels, readStatus, type Panel } from '../agent/tick.ts';
 import { startFakeHost, status } from '../scripts/fake-host.mjs';
 
 const ONE: Panel = { id: '0b6e2c1a-1111-4222-8333-444455556666', panel: 'https://panel.example.test', url: 'http://quarantine-panel:8080', token: 'tok_AAAAAAAAAAAAAAAAAAAAAAAA' };
@@ -177,7 +177,7 @@ describe('panels.json', () => {
 
 describe('asking the host', () => {
   const socketPath = () => join(dir, 's');
-  const ask = (timeoutMs = 2000) => requestHost('status', { socketPath: socketPath(), timeoutMs });
+  const ask = async (timeoutMs = 2000) => readStatus(await requestHost({ op: 'status' }, { socketPath: socketPath(), timeoutMs }));
   const raw = (handler: Parameters<typeof createServer>[1]) =>
     new Promise<void>((resolve) => { servers.push(createServer(handler).listen(socketPath(), resolve)); });
 

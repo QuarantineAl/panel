@@ -1,7 +1,7 @@
 import { generateKeyPair, jwtVerify } from 'jose';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { verifyAdmin, zitadelKeys } from '../lib/identity.ts';
-import { CLIENT_ID, PROJECT_ID, startFakeLogin } from '../scripts/fake-login.mjs';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { confirmAdmin, verifyAdmin, zitadelKeys } from '../lib/identity.ts';
+import { ACCESS_TOKEN, CLIENT_ID, PROJECT_ID, startFakeLogin } from '../scripts/fake-login.mjs';
 
 let login: Awaited<ReturnType<typeof startFakeLogin>>;
 beforeAll(async () => {
@@ -69,4 +69,41 @@ test("Zitadel going down does not end logins: its last keys count for 12 hours",
   for (now of [1_000, 20_000, 11 * 3600_000]) await check();
   now = 13 * 3600_000;
   await expect(check()).rejects.toThrow();
+});
+
+describe('before a change, Zitadel is asked again', () => {
+  const good = { status: 200, headers: {}, body: { sub: 'user-1', [ROLES]: { 'panel:admin': {} } } as unknown };
+  const confirm = async (now: object = {}, access: string | null = ACCESS_TOKEN) => {
+    Object.assign(login.person, good, now);
+    return confirmAdmin(`Bearer ${await login.token()}`, access);
+  };
+  test('the role is still there', async () => { expect(await confirm()).toEqual({ id: 'user-1', email: 'alice@example.test' }); });
+  test.each([
+    ['the role is gone', { body: { sub: 'user-1' } }, 'no-role'],
+    ['another role only', { body: { sub: 'user-1', [ROLES]: { 'panel:other': {} } } }, 'no-role'],
+    ['the login ended, or the account did', { status: 401 }, 'no-login'],
+    ['the token is someone else\'s', { body: { ...(good.body as object), sub: 'user-2' } }, 'no-login'],
+    ['an error', { status: 500 }, 'unavailable'],
+    ['sent elsewhere', { status: 302, headers: { location: '/oauth/v2/keys' } }, 'unavailable'],
+    ['not JSON', { body: '<html>' }, 'unavailable'],
+    ['null', { body: 'null' }, 'unavailable'],
+  ])('%s', async (_name, now, expected) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    log.mockClear();
+    expect(await confirm(now)).toBe(expected);
+    expect(log).toHaveBeenCalledTimes(expected === 'unavailable' ? 1 : 0);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(ACCESS_TOKEN);
+  });
+  test('no answer in 5 seconds', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => real(50));
+    expect(await confirm({ status: 0 })).toBe('unavailable');
+    expect(timeout).toHaveBeenCalledWith(5_000);
+    timeout.mockRestore();
+  });
+  test('no access token, or no login', async () => {
+    for (const access of [null, '', 'a b', 'wrong']) expect(await confirm({}, access)).toBe('no-login');
+    expect(await confirmAdmin(null, ACCESS_TOKEN)).toBe('no-login');
+  });
 });

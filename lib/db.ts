@@ -8,7 +8,7 @@ export type Db = { query: Query; transaction<T>(work: (query: Query) => Promise<
 let db: Db | undefined;
 export const getDb = (): Db => (db ??= connect());
 
-function connect(): Db {
+export function connect(): Db {
   const env = (name: string) => {
     const value = process.env[name];
     if (!value) throw new Error(`${name} is not set`);

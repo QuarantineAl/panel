@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- New page People: who can sign in on a server, and their roles in every app. Search by name or email.
+- Where the server allows it: add, invite and remove people, give and take roles, and open or close sign-up. Allow it on the server with `quarantine panel access people`.
+- New page History: who changed what, on which server, and how it ended. Kept for 12 months.
+- Before each change the panel asks Zitadel whether you are still a panel admin.
+- The chosen server stays the same from page to page.
+- Needs platform 1.29.0 on the panel's own server, and on each server whose people you want to see. Older servers still show on the map.
+
 ## 0.2.1
 
 - Fixed: the page answered "431" to someone whose browser holds many login cookies of other apps on the same domain.

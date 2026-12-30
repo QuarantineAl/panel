@@ -1,7 +1,8 @@
 // What the page gets: /api/state's answer. Dates are text, states are worked
 // out, and nothing is in it that the page does not show.
+import type { Entry } from './history.ts';
 import type { ServerView } from './servers.ts';
-import type { Component } from './report.ts';
+import type { Component, Report } from './report.ts';
 import { explain, problem, summarize, type NodeState } from './state.ts';
 
 export type NodeView = Pick<Component, 'name' | 'title' | 'summary' | 'category' | 'always_on' | 'version' | 'url' | 'needs'> & {
@@ -20,6 +21,8 @@ export type ServerState = {
   problem: ServerView['problem'];
   reportedAt: string | null; // when the state shown was true
   coreVersion: string;
+  access: Report['access']; // what the panel may do there
+  operations: string[]; // what it can do
   host: { memory_total: number; memory_available: number; disk_total: number; disk_available: number } | null;
   summary: { running: number; attention: number };
   components: NodeView[];
@@ -44,6 +47,8 @@ function serverState({ report, reportedAt, since, runnerLastUp, ...server }: Ser
     problem: server.problem,
     reportedAt: report && reportedAt ? reportedAt.toISOString() : null,
     coreVersion: report?.core_version ?? '',
+    access: report?.access ?? 'view',
+    operations: report?.operations ?? [],
     host: report?.host ?? null,
     summary: report ? summarize(report, at, runnerLastUp) : { running: 0, attention: 0 },
     components: uniqueByName(report?.components ?? []).map((c) => ({
@@ -57,3 +62,9 @@ function serverState({ report, reportedAt, since, runnerLastUp, ...server }: Ser
 }
 
 const uniqueByName = (list: Component[]) => [...new Map(list.map((c) => [c.name, c])).values()];
+
+export type HistoryEntry = Pick<Entry, 'id' | 'actor' | 'action' | 'server' | 'target' | 'result'> & {
+  at: string; detail: { app?: string; role?: string; open?: boolean; roles?: { app: string; role: string }[] };
+};
+export const historyView = (entries: Entry[]): HistoryEntry[] => entries.map(({ at, detail: { app, role, open, roles }, ...entry }) => (
+  { ...entry, at: at.toISOString(), detail: { app, role, open, roles } as HistoryEntry['detail'] }));

@@ -5,21 +5,23 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { pathToFileURL } from 'node:url';
+import { answerPeople, demoPeople, OPERATIONS } from './fake-people.mjs';
 
 export const status = JSON.parse(readFileSync(new URL('./fixtures/status.json', import.meta.url), 'utf8'));
 
-// Change `report` while it runs, and the next answer has it.
-export function startFakeHost(socketPath, mode = 'ok', report = status) {
+// Change `report` or `world` while it runs, and the next answer has it.
+export function startFakeHost(socketPath, mode = 'ok', report = status, world = demoPeople()) {
   const server = createServer((socket) => {
     let request = '';
     socket.on('error', () => {}); // the agent may hang up first
-    socket.setEncoding('utf8').on('data', (chunk) => {
+    socket.setEncoding('utf8').on('data', async (chunk) => {
       request += chunk;
       if (!request.includes('\n') || mode === 'silent') return;
-      const known = JSON.parse(request).op === 'status';
+      const asked = JSON.parse(request);
       const reply =
         mode === 'broken' ? { ok: false, code: 'internal', error: 'could not read the status' }
-        : known ? { ok: true, status: report }
+        : asked.op === 'status' ? { ok: true, status: report }
+        : OPERATIONS.includes(asked.op) ? await answerPeople(world, report.access, asked)
         : { ok: false, code: 'unknown_op', error: 'this server does not know that operation' };
       socket.end(`${JSON.stringify(reply)}\n`);
     });

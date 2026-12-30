@@ -82,6 +82,29 @@ const hasRole = (claims: JWTPayload, projectId: string) =>
     return typeof roles === 'object' && roles !== null && Object.hasOwn(roles, ADMIN_ROLE);
   });
 
+// Asked before each change. The login's own token can be hours old; Zitadel
+// knows whether the person still has the role now.
+export async function confirmAdmin(authorization: string | null, accessToken: string | null): Promise<Admin | Refusal> {
+  const who = await verifyAdmin(authorization);
+  if (typeof who === 'string') return who;
+  if (!accessToken || !/^[\w.~+/=-]+$/.test(accessToken)) return 'no-login';
+  try {
+    const reply = await fetch(`${setting('OIDC_ISSUER')}/oidc/v1/userinfo`, {
+      headers: { authorization: `Bearer ${accessToken}` }, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(5_000),
+    });
+    if (reply.status === 401 || reply.status === 403) return 'no-login';
+    if (!reply.ok) throw new Error(`answered ${reply.status}`);
+    const claims = await reply.json() as JWTPayload | null;
+    if (typeof claims !== 'object' || claims === null) throw new Error('unreadable answer');
+    if (claims.sub !== who.id) return 'no-login';
+    return hasRole(claims, setting('OIDC_PROJECT_ID')) ? who : 'no-role';
+  } catch (error) {
+    const { name, cause } = error as Error;
+    console.error(`login: Zitadel did not say whether the role is still there (${(cause as NodeJS.ErrnoException | undefined)?.code ?? name})`);
+    return 'unavailable';
+  }
+}
+
 // jose uses its general error when the keys' answer is bad.
 const isTokenProblem = (error: unknown) =>
   error instanceof errors.JOSEError && error.code !== errors.JOSEError.code

@@ -2,6 +2,7 @@
 // the server for its status, and send it to each of them.
 import { access, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { createProblems, reason } from './problems.ts';
 
 // An entry of panels.json, written by `quarantine panel join`: `panel` is the
 // address people use, `url` where to send the status.
@@ -44,6 +45,14 @@ function isSafeUrl(text: string): boolean {
   return url?.protocol === 'https:' || (url?.protocol === 'http:' && /^[a-z0-9-]+$/.test(url.hostname));
 }
 
+// The status in the server's reply.
+export function readStatus(reply: any): object {
+  if (reply?.ok === false) throw new Error(`${reply.code}: ${reply.error}`);
+  const status = reply?.status;
+  if (reply?.ok !== true || typeof status !== 'object' || status === null || Array.isArray(status)) throw new Error('unreadable answer');
+  return status;
+}
+
 type Deps = {
   readPanels(): Promise<Panel[]>;
   requestHost(): Promise<unknown>;
@@ -52,17 +61,7 @@ type Deps = {
 };
 
 export function createTick({ readPanels, requestHost, fetch, log }: Deps): () => Promise<void> {
-  // A tick runs every 10 seconds: log a problem when it starts and when it
-  // ends, not every time. Kept: what was logged since it last worked.
-  const problems = new Map<string, Set<string>>();
-  const problem = (about: string, line: string) => {
-    const logged = problems.get(about) ?? new Set();
-    if (!logged.has(line)) log(line);
-    problems.set(about, logged.add(line));
-  };
-  const fine = (about: string, line?: string) => {
-    if (problems.delete(about) && line) log(line);
-  };
+  const { problem, fine, forget } = createProblems(log);
 
   async function send({ panel, url, token }: Panel, body: string) {
     let response;
@@ -76,10 +75,7 @@ export function createTick({ readPanels, requestHost, fetch, log }: Deps): () =>
       });
       await response.body?.cancel();
     } catch (error) {
-      // Not error.message: it can quote the request, token included.
-      const { name, cause } = error as Error;
-      const code = (cause as NodeJS.ErrnoException | undefined)?.code;
-      return problem(panel, `${panel}: could not send the status (${name === 'TimeoutError' ? 'no answer' : code ?? name})`);
+      return problem(panel, `${panel}: could not send the status (${reason(error)})`);
     }
     if (response.ok) return fine(panel, `${panel}: working again`);
     problem(panel, response.status === 401
@@ -98,9 +94,7 @@ export function createTick({ readPanels, requestHost, fetch, log }: Deps): () =>
       return problem('panels', 'this server has not joined a panel yet; on the server, run: quarantine panel join <url>');
     }
     fine('panels');
-    for (const about of problems.keys()) {
-      if (about !== 'status' && !panels.some(({ panel }) => panel === about)) problems.delete(about); // left
-    }
+    forget((about) => about !== 'status' && !panels.some(({ panel }) => panel === about)); // left
 
     let status: unknown;
     try {

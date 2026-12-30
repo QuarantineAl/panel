@@ -1,6 +1,8 @@
 // The joined servers and what they last reported.
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import type { Db, Query } from './db.ts';
+import type { Db } from './db.ts';
+import { addEntry } from './history.ts';
+import type { Admin } from './identity.ts';
 import { isUnavailable, reportSchema, type Report } from './report.ts';
 import { componentState, runnerLastUp, type LastUp } from './state.ts';
 
@@ -26,19 +28,16 @@ export type ServerView = {
 // Codes and tokens are long and random, so a plain hash is enough.
 const hash = (secret: string) => createHash('sha256').update(secret).digest('hex');
 
-const audit = (query: Query, at: Date, actor: string, action: string, serverId: string | null, detail: object = {}) =>
-  query('INSERT INTO audit_log (at, actor, action, server_id, detail) VALUES ($1, $2, $3, $4, $5)', [at, actor, action, serverId, JSON.stringify(detail)]);
-
-export async function createJoinCode(db: Db, actor: string, now: Date): Promise<string> {
+export async function createJoinCode(db: Db, actor: Admin, now: Date): Promise<string> {
   const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0 O 1 I
   const four = () => Array.from({ length: 4 }, () => letters[randomInt(letters.length)]).join('');
   const code = [four(), four(), four(), four()].join('-');
   await db.transaction(async (query) => {
     await query('DELETE FROM join_codes WHERE expires_at < $1', [now]);
-    await query('INSERT INTO join_codes (code_hash, created_by, created_at, expires_at) VALUES ($1, $2, $3, $4)', [
-      hash(code), actor, now, new Date(now.getTime() + CODE_MINUTES * 60_000),
+    await query('INSERT INTO join_codes (code_hash, created_by, created_by_email, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)', [
+      hash(code), actor.id, actor.email, now, new Date(now.getTime() + CODE_MINUTES * 60_000),
     ]);
-    await audit(query, now, actor, 'join_code.create', null);
+    await addEntry(query, { at: now, actor, action: 'join_code.create' });
   });
   return code;
 }
@@ -48,8 +47,8 @@ export async function joinServer(
   db: Db, { code, environment, domain }: { code: string; environment: string; domain: string }, now: Date,
 ): Promise<{ id: string; token: string } | null> {
   return db.transaction(async (query) => {
-    const [used] = await query<{ created_by: string }>(
-      'UPDATE join_codes SET used_at = $2 WHERE code_hash = $1 AND used_at IS NULL AND expires_at > $2 RETURNING created_by', [hash(code), now]);
+    const [used] = await query<Admin>(
+      'UPDATE join_codes SET used_at = $2 WHERE code_hash = $1 AND used_at IS NULL AND expires_at > $2 RETURNING created_by AS id, created_by_email AS email', [hash(code), now]);
     if (!used) return null;
     const token = randomBytes(32).toString('base64url');
     // Joining again keeps the server and ends its old token.
@@ -57,21 +56,22 @@ export async function joinServer(
       `INSERT INTO servers (environment, domain, token_hash, joined_at) VALUES ($1, $2, $3, $4)
        ON CONFLICT (environment, domain) DO UPDATE SET token_hash = excluded.token_hash, joined_at = excluded.joined_at, revoked_at = NULL
        RETURNING id`, [environment, domain, hash(token), now]);
-    await audit(query, now, used.created_by, 'server.join', id, { environment, domain });
+    await addEntry(query, { at: now, actor: used, action: 'server.join', serverId: id, detail: { environment, domain } });
     return { id, token };
   });
 }
 
-export async function revokeServer(db: Db, id: string, actor: string, now: Date): Promise<void> {
+export async function revokeServer(db: Db, id: string, actor: Admin, now: Date): Promise<void> {
   await db.transaction(async (query) => {
     const [gone] = await query('UPDATE servers SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL RETURNING environment, domain', [id, now]);
-    if (gone) await audit(query, now, actor, 'server.remove', id, gone);
+    if (gone) await addEntry(query, { at: now, actor, action: 'server.remove', serverId: id, detail: gone });
   });
 }
 
-// Asked before a report is read, so that nobody else can send big ones.
-export const isServerToken = async (db: Db, token: string): Promise<boolean> =>
-  (await db.query('SELECT 1 FROM servers WHERE token_hash = $1 AND revoked_at IS NULL', [hash(token)])).length > 0;
+// Whose token it is, or null. Asked before anything else of a request is
+// read, so that nobody else can send big ones.
+export const serverOfToken = async (db: Db, token: string): Promise<string | null> =>
+  (await db.query<{ id: string }>('SELECT id FROM servers WHERE token_hash = $1 AND revoked_at IS NULL', [hash(token)]))[0]?.id ?? null;
 
 export async function recordReport(db: Db, token: string, body: unknown, now: Date): Promise<'ok' | 'unauthorized' | 'unreadable'> {
   return db.transaction(async (query) => {

@@ -1,11 +1,13 @@
-// Asks the server for its status, over the unix socket of `quarantine panel
-// api`: one JSON line out, one JSON line back.
+// Asks the server, over the unix socket of `quarantine panel api`: one JSON
+// line out, one JSON line back.
 import { createConnection } from 'node:net';
 
-// Far more than any real status; the panel itself takes 256 KB.
+// Far more than any real answer; the panel itself takes 1 MB.
 const MAX_REPLY_BYTES = 4 * 1024 * 1024;
 
-export function requestHost(op: 'status', opts: { socketPath: string; timeoutMs: number }): Promise<unknown> {
+export type Reply = { ok: boolean; [key: string]: unknown };
+
+export function requestHost(request: object, opts: { socketPath: string; timeoutMs: number }): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -16,10 +18,10 @@ export function requestHost(op: 'status', opts: { socketPath: string; timeoutMs:
     const fail = (reason: string) => { end(); reject(new Error(reason)); };
     const finish = () => {
       end();
-      try { resolve(readStatus(Buffer.concat(chunks).toString('utf8'))); } catch (error) { reject(error); }
+      try { resolve(readReply(Buffer.concat(chunks).toString('utf8'))); } catch (error) { reject(error); }
     };
 
-    socket.on('connect', () => socket.write(`${JSON.stringify({ op })}\n`));
+    socket.on('connect', () => socket.write(`${JSON.stringify(request)}\n`));
     socket.on('data', (chunk: Buffer) => {
       chunks.push(chunk);
       size += chunk.length;
@@ -31,13 +33,9 @@ export function requestHost(op: 'status', opts: { socketPath: string; timeoutMs:
   });
 }
 
-function readStatus(text: string): object {
+function readReply(text: string): Reply {
   let reply;
-  try { reply = JSON.parse(text.split('\n')[0]); } catch { throw new Error('unreadable answer'); }
-  if (reply?.ok === false) throw new Error(`${reply.code}: ${reply.error}`);
-  const status = reply?.status;
-  if (reply?.ok !== true || typeof status !== 'object' || status === null || Array.isArray(status)) {
-    throw new Error('unreadable answer');
-  }
-  return status;
+  try { reply = JSON.parse(text.split('\n')[0]); } catch { /* said below */ }
+  if (typeof reply?.ok !== 'boolean') throw new Error('unreadable answer');
+  return reply;
 }
