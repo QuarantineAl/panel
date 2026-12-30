@@ -270,6 +270,7 @@ nav a[aria-current] { color: var(--ink); background: var(--soft); }
 .steps [data-s=running] .i { color: var(--accent); animation: turn 1.1s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .steps [data-s=running] .i { animation: none; } }
+.act p.why { color: var(--danger); font-weight: 500; }
 .act p.warn { color: var(--warning); font-weight: 500; }
 .act p.after { margin: 14px 0 0; }
 .act a, .add a:not(.btn) { color: var(--accent); text-underline-offset: 3px; }
@@ -277,7 +278,7 @@ nav a[aria-current] { color: var(--ink); background: var(--soft); }
 .ended h3 .mute { font-weight: 400; }
 .ended details { margin-bottom: 14px; } .ended summary { cursor: pointer; }
 .ended pre { margin: 8px 0 0; padding: 10px 12px; max-height: 260px; overflow: auto; border-radius: 8px; background: var(--soft); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.along { display: grid; gap: 6px; max-height: 220px; overflow: auto; font-size: 13px; overflow-wrap: anywhere; }
+.along { display: grid; gap: 6px; margin-top: 8px; max-height: 220px; overflow: auto; font-size: 13px; overflow-wrap: anywhere; }
 .along code { color: var(--mute); }
 .add form.row { align-items: end; } .add form .field { margin-top: 4px; }
 .add .sub + .row, .add .row + .sub { margin-top: 14px; }

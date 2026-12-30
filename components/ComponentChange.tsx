@@ -209,7 +209,8 @@ function Steps({ steps, env, now }: { steps: Step[]; env: string; now: number })
   return (
     <ol className="steps">
       {steps.map((step) => {
-        const Icon = ICON[step.state];
+        // Only a runner is really waited for; GitHub's own machines start at once.
+        const Icon = step.state === 'queued' && (step.name === 'write' || step.name === 'save') ? Circle : ICON[step.state];
         return (
           <li key={step.name} data-s={step.state}><Icon className="i" aria-hidden />{stepWords(step, env)}
             {step.startedAt && <span className="mute" aria-hidden="true">{span(step.startedAt, now)}</span>}</li>
