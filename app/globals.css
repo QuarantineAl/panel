@@ -188,8 +188,8 @@ td button { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
   .below .sec{margin:0;padding:0;border:0}
 }
 @media(max-width:860px){
-  .bar{padding:10px 16px;gap:8px 10px;flex-wrap:wrap}.org{flex:1 1 calc(100% - 60px)}.seg button{padding:6px 11px}
-  .bar .icon-btn{order:1}.bar .seg,.bar .btn{order:2}
+  .bar{padding:10px 16px;gap:8px 10px;flex-wrap:wrap}.org{flex:1 1 calc(100% - 200px)}.seg button{padding:6px 11px}
+  .bar .icon-btn,.bar .btn{order:1}.bar .seg{order:2}
   .page{padding:22px 16px}
   .map{padding:0}.outside,.lines{display:none}
   .wall{padding:26px 14px 16px;border-radius:22px}.addr{left:18px}

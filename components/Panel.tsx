@@ -108,7 +108,7 @@ function Notice({ link, now, state, server }: { link: Link; now: number; state: 
   else if (link === 'lost') text = `Connection lost, showing the state from ${span(state.now, now)} ago.`;
   else if (server && !server.lastSeenAt) text = <>Nothing after a minute? Turn on its agent: <code>quarantine app add panel-agent</code></>;
   else if (server && !server.reachable) {
-    text = <>Not reachable since {span(server.lastSeenAt!, now)} ago. What runs on it may still be fine; the panel just can&apos;t tell. On the server, look at <code>docker logs quarantine-panel-agent</code>.</>;
+    text = <>Nothing heard for {span(server.lastSeenAt!, now)}. What runs on it may still be fine; the panel just can&apos;t tell. On the server, look at <code>docker logs quarantine-panel-agent</code>.</>;
   } else if (server?.problem === 'unreadable') {
     text = <>This server&apos;s status can&apos;t be read. Its platform and this panel are versions that don&apos;t understand each other: update the older one.</>;
   } else if (server?.problem === 'unavailable') {

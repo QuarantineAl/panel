@@ -86,7 +86,7 @@ describe('when the state is not known', () => {
   test('a server that went silent', () => {
     show(state(server({ reachable: false, lastSeenAt: minutesAgo(4), reportedAt: minutesAgo(4) })));
     expect(title()).toBe('dev is not reachable');
-    expect(screen.getByRole('alert').textContent).toContain('Not reachable since 4 min');
+    expect(screen.getByRole('alert').textContent).toContain('Nothing heard for 4 min');
     expect(isGrey()).toBe(true);
   });
   test.each(['unreadable', 'unavailable'] as const)('a status that is %s', (problem) => {
