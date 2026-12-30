@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Fixed: the page answered "431" to someone whose browser holds many login cookies of other apps on the same domain.
+
 ## 0.2.0
 
 - Livelier: the map draws itself when the page opens, and a soft wave passes over it each time the server reports.

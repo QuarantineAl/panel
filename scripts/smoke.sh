@@ -89,6 +89,9 @@ check "the panel answers /healthz" get /healthz 200
 check "its tables are there" docker exec "$NAME-db" psql -U postgres -tAc 'SELECT 1 FROM servers'
 check "no login: no data" get /api/state 401
 check "no login: the page says so" get / 200
+# Other apps' logins can put 30 KB of cookies on every address of the domain.
+check "a browser with many cookies gets in" \
+  docker exec "$NAME-web" sh -c 'wget -O /dev/null --header "Cookie: x=$(head -c 40000 /dev/zero | tr "\0" a)" http://127.0.0.1:8080/'
 check "a status without a token is refused" \
   bash -c "docker exec '$NAME-web' wget -S -O /dev/null --post-data '{}' http://127.0.0.1:8080/agent/v1/status 2>&1 | grep -q '1.1 401'"
 echo "     panel memory: $(docker stats --no-stream --format '{{.MemUsage}}' "$NAME-web")"
