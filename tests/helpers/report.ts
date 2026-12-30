@@ -1,4 +1,4 @@
-import { status } from '../../scripts/fake-host.mjs';
+import status from '../../scripts/fixtures/status.json';
 import { reportSchema, type Component, type Container, type Report } from '../../lib/report.ts';
 
 // A fresh copy of the example report, to change as a test needs.

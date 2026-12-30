@@ -11,7 +11,9 @@
     "dev": "next dev",
     "build": "next build",
     "typecheck": "next typegen && tsc",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "demo": "npm run build && node scripts/dev.mjs"
   },
   "dependencies": {
     "jose": "6.3.1",

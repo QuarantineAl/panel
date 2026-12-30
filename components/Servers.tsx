@@ -1,0 +1,62 @@
+'use client';
+import Link from 'next/link';
+import { useState, useTransition } from 'react';
+import { newJoinCode, removeServer } from '../app/servers/actions.ts';
+import { Bar } from './Bar.tsx';
+import { Command } from './Copy.tsx';
+import { span } from './time.ts';
+
+type Server = { id: string; environment: string; domain: string; reachable: boolean; lastSeenAt: string | null };
+type Props = { servers: Server[]; now: string; panelUrl: string; org: string; logo: string | null };
+
+export function Servers({ servers, now, panelUrl, org, logo }: Props) {
+  const [code, setCode] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, start] = useTransition();
+  const run = (work: () => Promise<void>) => start(async () => {
+    setFailed(false);
+    try { await work(); } catch { setFailed(true); }
+  });
+
+  return (
+    <>
+      <Bar org={org} logo={logo}><Link className="btn quiet" href="/">Back to the map</Link></Bar>
+      <main className="page plain">
+        <h1>Servers</h1>
+        {failed && <div className="notice" role="alert"><span>That did not work. <a href="/servers">Reload the page</a> and try again.</span></div>}
+        <ul className="servers">
+          {servers.map((server) => (
+            <li key={server.id}>
+              <span className={`dot ${server.reachable ? '' : 'gone'}`} />
+              <span className="grow"><b>{server.environment}</b><small>{server.domain}</small></span>
+              <span className="mute">{server.lastSeenAt ? `Last seen ${span(server.lastSeenAt, Date.parse(now))} ago` : 'Not seen yet'}</span>
+              {removing === server.id ? (
+                <span className="confirm">
+                  <span>The panel forgets it. Nothing changes on the server.</span>
+                  <button className="btn danger" disabled={busy} onClick={() => run(async () => { await removeServer(server.id); setRemoving(null); })}>Remove {server.environment}</button>
+                  <button className="btn" onClick={() => setRemoving(null)}>Keep it</button>
+                </span>
+              ) : <button className="btn" onClick={() => setRemoving(server.id)}>Remove{' '}<span className="vh">{server.environment}</span></button>}
+            </li>
+          ))}
+        </ul>
+        <section className="add">
+          <h2>Add a server</h2>
+          {code ? (
+            <ol>
+              <li><p>On the server, as root. Only the first time:</p><Command text="quarantine panel install" /></li>
+              <li><p>Then join. It asks for the code:</p><Command text={`quarantine panel join ${panelUrl}`} /></li>
+              <li><p>The code works once, for 15 minutes. It is not shown again.</p><Command text={code} /></li>
+            </ol>
+          ) : (
+            <>
+              <p className="sub">You need to be root on it. It also needs the app <code>panel-agent</code>.</p>
+              <button className="btn main" disabled={busy} onClick={() => run(async () => setCode(await newJoinCode()))}>Make a join code</button>
+            </>
+          )}
+        </section>
+      </main>
+    </>
+  );
+}

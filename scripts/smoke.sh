@@ -7,13 +7,14 @@ set -euo pipefail
 IMAGE=${1:?usage: smoke.sh <image>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 NODE_IMAGE=node:26.13.1-alpine
+POSTGRES_IMAGE=${POSTGRES_IMAGE:-postgres:17-alpine}
 GROUP=64710
 NAME=panel-smoke-$$
 TOKEN=tok_smoke_AAAAAAAAAAAAAAAAAAAAAAAA
 fail=0
 
 cleanup() {
-  docker rm -f "$NAME-host" "$NAME-panel" "$NAME-agent" "$NAME-web" >/dev/null 2>&1 || true
+  docker rm -f "$NAME-host" "$NAME-panel" "$NAME-agent" "$NAME-web" "$NAME-db" >/dev/null 2>&1 || true
   docker volume rm "$NAME-run" "$NAME-config" >/dev/null 2>&1 || true
   docker network rm "$NAME" >/dev/null 2>&1 || true
 }
@@ -59,7 +60,14 @@ wait_for "$NAME-host" ready 30 || { logs "$NAME-host"; exit 1; }
 run=(docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges --memory 96m)
 "${run[@]}" --name "$NAME-agent" --network "$NAME" --group-add "$GROUP" -e ROLE=agent \
   -v "$NAME-run:/run/quarantine-panel:ro" -v "$NAME-config:/config:ro" "$IMAGE" >/dev/null
-"${run[@]}" --name "$NAME-web" -e ROLE=panel "$IMAGE" >/dev/null
+docker run -d --name "$NAME-db" --network "$NAME" -e POSTGRES_PASSWORD=smoke "$POSTGRES_IMAGE" >/dev/null
+for (( i = 0; i < 150; i++ )); do
+  docker exec "$NAME-db" pg_isready -q -h 127.0.0.1 -U postgres && break
+  sleep 0.2
+done
+"${run[@]}" --memory 256m --name "$NAME-web" --network "$NAME" -e ROLE=panel \
+  -e DATABASE_HOST="$NAME-db" -e DATABASE_NAME=postgres -e DATABASE_USER=postgres -e DATABASE_PASSWORD=smoke \
+  -e OIDC_ISSUER=https://auth.example.test -e OIDC_CLIENT_ID=c -e OIDC_PROJECT_ID=1 -e PANEL_URL=https://panel.example.test "$IMAGE" >/dev/null
 
 check "the panel gets the status, with the token" \
   wait_for "$NAME-panel" "POST /agent/v1/status token=true dev components=3"
@@ -75,7 +83,16 @@ docker stop "$NAME-agent" >/dev/null
 check "the agent stops at once" test "$SECONDS" -lt 5
 check "and cleanly" test "$(docker inspect -f '{{.State.ExitCode}}' "$NAME-agent")" = 0
 
-check "the panel answers /healthz" docker exec "$NAME-web" wget -q -O /dev/null http://127.0.0.1:8080/healthz
+# get <path> <status> — asks the real panel, without a login.
+get() { [[ "$(docker exec "$NAME-web" wget -S -O /dev/null "http://127.0.0.1:8080$1" 2>&1)" == *"HTTP/1.1 $2"* ]]; }
+check "the panel answers /healthz" get /healthz 200
+check "its tables are there" docker exec "$NAME-db" psql -U postgres -tAc 'SELECT 1 FROM servers'
+check "no login: no data" get /api/state 401
+check "no login: the page says so" get / 200
+check "a status without a token is refused" \
+  bash -c "docker exec '$NAME-web' wget -S -O /dev/null --post-data '{}' http://127.0.0.1:8080/agent/v1/status 2>&1 | grep -q '1.1 401'"
+echo "     panel memory: $(docker stats --no-stream --format '{{.MemUsage}}' "$NAME-web")"
+check "no errors in the panel's log" test "$(logs "$NAME-web" | grep -ciE 'error|EROFS')" = 0
 out="$(docker run --rm "$IMAGE" 2>&1)" && code=0 || code=$?
 check "no ROLE: stops with a message" test "$code $out" = '1 ROLE must be "panel" or "agent", not ""'
 

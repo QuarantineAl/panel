@@ -48,7 +48,7 @@ function connect(): Db {
 
 // Runs the new files of migrations/, in order. The lock makes a second
 // container starting at the same time wait.
-export async function migrate(db: Db, folder = join(process.cwd(), 'migrations')): Promise<void> {
+export async function migrate(db: Db, folder = join(/* turbopackIgnore: true */ process.cwd(), 'migrations')): Promise<void> {
   const files = (await readdir(folder)).filter((name) => name.endsWith('.sql')).sort();
   await db.transaction(async (query) => {
     await query('SELECT pg_advisory_xact_lock(64710)');

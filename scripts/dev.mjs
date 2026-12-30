@@ -1,0 +1,104 @@
+// Everything around the panel, pretended: a login, two servers with real
+// agents, and a real Postgres in Docker. Needs `npm run build` first.
+//   node scripts/dev.mjs     then open the address it prints
+import { execFileSync, spawn } from 'node:child_process';
+import { cpSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer, request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { getDb } from '../lib/db.ts';
+import { createJoinCode } from '../lib/servers.ts';
+import { demoServer } from './demo.mjs';
+import { startFakeHost } from './fake-host.mjs';
+import { CLIENT_ID, PROJECT_ID, startFakeLogin } from './fake-login.mjs';
+
+const root = new URL('..', import.meta.url).pathname;
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
+async function until(works, what) {
+  for (let i = 0; i < 150; i++) {
+    if (await Promise.resolve().then(works).catch(() => false)) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`${what} did not start`);
+}
+
+const app = join(root, '.next/standalone');
+export function prepareBuild() {
+  for (const folder of ['.next/static', 'migrations']) cpSync(join(root, folder), join(app, folder), { recursive: true });
+}
+
+export async function startDev({ port = 4400 } = {}) {
+  const stops = [];
+  const stop = async () => { for (const end of stops.reverse()) await end(); };
+  try {
+    const postgres = docker('run', '--rm', '-d', '-e', 'POSTGRES_PASSWORD=dev', '-p', '127.0.0.1::5432', process.env.POSTGRES_IMAGE ?? 'postgres:17-alpine');
+    stops.push(() => docker('stop', '-t', '1', postgres));
+    const [, dbPort] = docker('port', postgres, '5432').match(/:(\d+)/);
+    // Over TCP: the image's first, private start listens on the socket only.
+    await until(() => { docker('exec', postgres, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres'); return true; }, 'Postgres');
+
+    const login = await startFakeLogin();
+    stops.push(() => login.close());
+    const env = {
+      DATABASE_HOST: '127.0.0.1', DATABASE_PORT: dbPort, DATABASE_NAME: 'postgres', DATABASE_USER: 'postgres', DATABASE_PASSWORD: 'dev',
+      OIDC_ISSUER: login.issuer, OIDC_CLIENT_ID: CLIENT_ID, OIDC_PROJECT_ID: PROJECT_ID,
+      PANEL_URL: `http://localhost:${port}`, PANEL_ORG_TITLE: 'QualiSoft',
+    };
+    Object.assign(process.env, env); // for getDb below
+    const run = (name, cwd, args, extra) => {
+      const child = spawn(process.execPath, args, { cwd, env: { PATH: process.env.PATH, ...extra }, stdio: ['ignore', 'inherit', 'inherit'] });
+      const ended = new Promise((resolve) => child.once('exit', resolve));
+      const end = async () => { child.kill(); await ended; };
+      stops.push(end);
+      return end;
+    };
+
+    const inner = port + 1;
+    run('panel', app, ['server.js'], { ...env, NODE_ENV: 'production', PORT: String(inner), HOSTNAME: '127.0.0.1' });
+    await until(async () => (await fetch(`http://127.0.0.1:${inner}/healthz`)).ok, 'the panel');
+
+    // The login proxy: adds the token, like oauth2-proxy.
+    const session = { token: await login.token({ exp: Math.floor(Date.now() / 1000) + 12 * 3600 }), broken: false };
+    const front = createServer((request, response) => {
+      if (session.broken) return response.destroy();
+      if (!session.token) return response.writeHead(302, { location: 'http://auth.example.test/' }).end();
+      const headers = { ...request.headers, authorization: `Bearer ${session.token}` };
+      request.pipe(httpRequest({ host: '127.0.0.1', port: inner, path: request.url, method: request.method, headers }, (answer) => {
+        response.writeHead(answer.statusCode, answer.headers);
+        answer.pipe(response);
+      }).on('error', () => response.destroy()));
+    });
+    await new Promise((resolve) => front.listen(port, '127.0.0.1', resolve));
+    stops.push(() => { front.closeAllConnections(); front.close(); });
+
+    /** @type {Record<string, any>} */
+    const servers = {};
+    for (const [name, domain, off] of [['prod', 'qualisoft.example', ['booking', 'notify', 'listmonk', 'searxng', 'portainer']], ['dev', 'dev.qualisoft.example', ['vpn', 'portainer']]]) {
+      const folder = mkdtempSync(join(tmpdir(), 'panel-'));
+      const report = demoServer(name, domain, off);
+      const host = await startFakeHost(join(folder, 's'), 'ok', report);
+      stops.push(() => host.close());
+      const code = await createJoinCode(getDb(), 'dev', new Date());
+      const reply = await fetch(`http://127.0.0.1:${inner}/agent/v1/join`, { method: 'POST', body: JSON.stringify({ code, environment: name, domain }) });
+      const address = `http://localhost:${inner}`;
+      writeFileSync(join(folder, 'panels.json'), JSON.stringify([{ ...(await reply.json()), panel: address, url: address }]));
+      const startAgent = () => run('agent', root, ['agent/main.ts'], { PANEL_API_SOCKET: join(folder, 's'), PANELS_FILE: join(folder, 'panels.json') });
+      servers[name] = { report, startAgent, stopAgent: startAgent(), component: (n) => report.components.find((c) => c.name === n) };
+    }
+    return { url: `http://localhost:${port}`, session, login, servers, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  prepareBuild();
+  const dev = await startDev();
+  dev.servers.prod.component('uptime-kuma').containers[0].health = 'unhealthy';
+  dev.servers.dev.component('notify').containers[1].health = 'starting';
+  dev.servers.dev.component('listmonk').containers = [];
+  console.log(`open ${dev.url}`);
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => dev.stop().then(() => process.exit(0)));
+}
