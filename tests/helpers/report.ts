@@ -14,5 +14,5 @@ export const container = (over: Partial<Container> = {}): Container => ({
 
 export const component = (containers: Container[], over: Partial<Component> = {}): Component => ({
   name: 'shop', title: 'Shop', summary: '', category: 'apps', wanted: true, always_on: false, version: '', url: '',
-  needs: [], services: containers.map((c) => c.service), interface_up: null, containers, ...over,
+  needs: [], services: containers.map((c) => c.service), interface_up: null, containers, lock: '', default_version: '', start_note: '', ...over,
 });

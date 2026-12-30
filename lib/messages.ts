@@ -22,6 +22,7 @@ export type Signup = z.infer<typeof signup>;
 
 const who = z.object({ user_id: userId, email: emailSchema });
 const nothing = z.object({});
+const commit = z.string().regex(/^[0-9a-f]{40}$/);
 
 export const READS = {
   'people.list': {
@@ -30,6 +31,11 @@ export const READS = {
   },
   'people.apps': { args: nothing, result: z.object({ apps: z.array(app).max(200) }) },
   'signup.get': { args: nothing, result: signup },
+  // What a deploy would bring: merged, and not on this server yet.
+  'deploy.pending': {
+    args: nothing,
+    result: z.object({ base: commit, head: commit, more: z.boolean(), commits: z.array(z.object({ sha: commit, title: shown })).max(50) }),
+  },
 };
 export const CHANGES = {
   'person.add': {

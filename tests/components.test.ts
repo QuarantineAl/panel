@@ -1,0 +1,240 @@
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import type { Db } from '../lib/db.ts';
+import { followChanges, newestChange, repeatChange, requestComponent, stopChange } from '../lib/components.ts';
+import { finishConnect, finishInstall, startConnect } from '../lib/github.ts';
+import { closeOpenEntries, listHistory } from '../lib/history.ts';
+import { createJoinCode, joinServer, recordReport } from '../lib/servers.ts';
+import { startFakeGitHub } from '../scripts/fake-github.mjs';
+import { ACCESS_TOKEN, CLIENT_ID, PROJECT_ID, ROLES, startFakeLogin } from '../scripts/fake-login.mjs';
+import { component, container, report } from './helpers/report.ts';
+import { testDb } from './helpers/db.ts';
+
+const ANA = { id: 'user-1', email: 'ana@example.com' };
+let db: Db;
+let login: Awaited<ReturnType<typeof startFakeLogin>>;
+let github: Awaited<ReturnType<typeof startFakeGitHub>>;
+let token: string;
+beforeAll(async () => {
+  login = await startFakeLogin();
+  vi.stubEnv('OIDC_ISSUER', login.issuer);
+  vi.stubEnv('OIDC_CLIENT_ID', CLIENT_ID);
+  vi.stubEnv('OIDC_PROJECT_ID', PROJECT_ID);
+  token = `Bearer ${await login.token()}`;
+});
+afterAll(() => login.close());
+beforeEach(async () => {
+  github = await startFakeGitHub();
+  vi.stubEnv('GITHUB_API', github.url);
+  vi.stubEnv('PANEL_ENCRYPTION_KEY', 'k'.repeat(32));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  for (const name of ['panelGitHub', 'panelRuns', 'panelQueues']) delete (globalThis as any)[name];
+  Object.assign(login.person, { status: 200, body: { sub: 'user-1', [ROLES]: { 'panel:admin': {} } } });
+  db = await testDb();
+  await finishConnect(db, ANA, 'good-code', new URL((await startConnect(db, ANA, 'QualiSoft')).action).searchParams.get('state')!);
+  await finishInstall(db, ANA);
+  github.world.asked.length = 0;
+  return () => github.close();
+});
+
+const OPS = ['status', 'deploy.pending'];
+const COMPONENTS = [
+  component([], { name: 'n8n', title: 'n8n', wanted: false }),
+  component([container()], { name: 'kuma', title: 'Kuma', version: '2.1', needs: ['garage'] }),
+  component([container()], { name: 'garage', title: 'Garage', lock: 'bucket' }),
+  component([container()], { name: 'shop', title: 'Shop', lock: 'own', version: 'dev' }),
+  component([container()], { name: 'postgres', title: 'Postgres', lock: 'always', always_on: true }),
+];
+async function server(environment = 'dev', over: object = {}) {
+  const joined = (await joinServer(db, { code: await createJoinCode(db, ANA, new Date()), environment, domain: 'example.test' }, new Date()))!;
+  await recordReport(db, joined.token, { ...report(), access: 'manage', operations: OPS, components: COMPONENTS, ...over }, new Date());
+  return joined.id;
+}
+const asking = () => ({ authorization: token, accessToken: ACCESS_TOKEN });
+const change = (id: string, over: object = {}, typed?: string) => requestComponent(db, asking(), id, { action: 'on', app: 'n8n', version: '', expect: '', ...over }, typed);
+const OFF = { action: 'off', app: 'kuma' };
+const again = () => { for (const seen of (globalThis as any).panelRuns?.values() ?? []) seen.at = 1; }; // ask GitHub right now
+async function settled(id: string) {
+  await vi.waitFor(async () => { again(); expect((await newestChange(db, id))!.result).not.toBeNull(); }, { timeout: 4_000, interval: 20 });
+  return (await newestChange(db, id))!;
+}
+const started = () => [...github.world.runs.values()] as any[];
+
+test('turning on: GitHub gets the request, and the change is followed to its end', async () => {
+  const id = await server();
+  const asked = await change(id) as { id: string };
+  expect(started()).toHaveLength(1);
+  expect(started()[0]).toMatchObject({ ref: 'main', inputs: { environment: 'dev', action: 'on', app: 'n8n', version: '', expect: '', change_id: asked.id } });
+  expect(Math.abs(Number(started()[0].inputs.asked_at) - Date.now() / 1000)).toBeLessThan(5);
+  const view = await settled(id);
+  expect(view).toMatchObject({ result: 'done', undo: null, log: [] });
+  expect(view.steps.map(({ name, state }) => `${name} ${state}`)).toEqual(['allow done', 'write done', 'deploy done']);
+  expect((await listHistory(db, { limit: 1 }))[0]).toMatchObject({ action: 'component.on', result: 'done', actor: 'alice@example.test', detail: { app: 'n8n' } });
+});
+
+test('new secrets show as a fourth step', async () => {
+  const id = await server();
+  github.world.unsaved = true;
+  await change(id);
+  expect((await settled(id)).steps.map(({ name }) => name)).toEqual(['allow', 'write', 'deploy', 'save']);
+});
+
+test.each([
+  ['not_allowed', { access: 'people' }], ['not_allowed', { access: 'view' }], ['too_old', { operations: ['status'] }],
+])('a server that does not take it: %s', async (code, over) => {
+  expect(await change(await server('dev', over))).toEqual({ refused: code });
+  expect(github.world.asked).toEqual([]);
+});
+
+test.each([
+  ['locked', { action: 'off', app: 'postgres' }], ['locked', { action: 'off', app: 'shop' }], ['locked', { action: 'off', app: 'garage' }], ['locked', { app: 'nothere' }],
+  ['changed', { app: 'kuma' }], ['changed', { action: 'off' }], ['changed', { action: 'version', version: '1' }],
+  ['bad_version', { version: 'a b' }], ['bad_version', { version: '$(id)' }], ['bad_version', { action: 'destroy' }], ['bad_version', { expect: 'main' }],
+])('refused by the panel already: %s %j', async (code, over) => {
+  expect(await change(await server(), over)).toEqual({ refused: code });
+  expect(started()).toEqual([]);
+});
+
+test('the role was taken away since the login', async () => {
+  const id = await server();
+  login.person.body = { sub: 'user-1' } as never;
+  expect(await change(id)).toEqual({ refused: 'no-role' });
+});
+
+test('what must be typed: the app when others use it, and prod always', async () => {
+  const dev = await server('dev', { components: COMPONENTS.map((c) => (c.name === 'garage' ? { ...c, lock: '' } : c)) });
+  expect(await change(dev, { action: 'off', app: 'garage' })).toEqual({ refused: 'typed' });
+  expect(await change(dev, { action: 'off', app: 'garage' }, ' Garage ')).toHaveProperty('id');
+  const prod = await server('prod');
+  const expect_ = 'a'.repeat(40);
+  expect(await change(prod, { expect: expect_ })).toEqual({ refused: 'typed' });
+  expect(await change(prod, {}, 'prod')).toEqual({ refused: 'bad_request' }); // nobody saw the list
+  expect(await change(prod, { expect: expect_ }, 'prod')).toHaveProperty('id');
+  expect(started().at(-1).inputs).toMatchObject({ environment: 'prod', expect: expect_ });
+});
+
+test('one change at a time on a server, and others are free', async () => {
+  github.world.auto = false;
+  const dev = await server();
+  const [a, b] = await Promise.all([change(dev), change(dev, OFF)]);
+  expect([a, b].filter((one) => 'id' in one)).toHaveLength(1);
+  expect([a, b]).toContainEqual({ refused: 'busy' });
+  expect(await change(await server('test'))).toHaveProperty('id');
+});
+
+test('a failed deploy: its reason, undo, and try again from there', async () => {
+  const id = await server();
+  Object.assign(github.world, { fail: 'deploy' });
+  await change(id, OFF);
+  const failed = await settled(id);
+  expect(failed).toMatchObject({ result: 'failed', failedStep: 'deploy', undo: { action: 'on', version: '2.1' } });
+  expect(failed.log).toContain('[quarantine] ERROR: the check failed');
+  github.world.fail = null;
+  expect(await repeatChange(db, asking(), id)).toEqual({});
+  expect(github.world.asked).toContain('POST /repos/QualiSoft/platform/actions/runs/1000/rerun-failed-jobs');
+  expect(await settled(id)).toMatchObject({ result: 'done', undo: null });
+  expect((await listHistory(db, { limit: 2 })).map(({ action, result }) => `${action} ${result}`)).toEqual(['component.again done', 'component.off done']);
+});
+
+test('GitHub still shows the old try for a moment: that is not the answer', async () => {
+  const id = await server();
+  github.world.fail = 'deploy';
+  await change(id); await settled(id);
+  const run = started()[0];
+  await repeatChange(db, asking(), id);
+  Object.assign(run, { run_attempt: 1 });
+  again();
+  expect((await newestChange(db, id))!.result).toBeNull();
+});
+
+test.each(['allow', 'write'])('refused at "%s": nothing was saved, so nothing to undo or repeat', async (step) => {
+  const id = await server();
+  Object.assign(github.world, { fail: step, error: "ERROR: this server doesn't let panels change components." });
+  await change(id);
+  expect(await settled(id)).toMatchObject({ result: 'failed', failedStep: step, undo: null });
+  expect(await repeatChange(db, asking(), id)).toEqual({ refused: 'changed' });
+});
+
+test('GitHub refuses: nothing started, and the next one may', async () => {
+  const id = await server();
+  github.world.workflow = false;
+  expect(await change(id)).toEqual({ refused: 'github_refused' });
+  github.world.workflow = true;
+  expect(await change(id)).toHaveProperty('id');
+});
+
+test('the answer got lost, but GitHub has the run: found by its name', async () => {
+  const id = await server();
+  github.world.loseAnswer = true;
+  expect(await change(id)).toHaveProperty('id');
+  expect(await settled(id)).toMatchObject({ result: 'done' });
+});
+
+test('GitHub is down: the change goes on, and the page says that it can not see it', async () => {
+  const id = await server();
+  await change(id);
+  github.world.down = true;
+  again();
+  expect(await newestChange(db, id)).toMatchObject({ silent: true, result: null });
+  github.world.down = false;
+  expect(await settled(id)).toMatchObject({ silent: false, result: 'done' });
+});
+
+test('never reached GitHub: given up after two minutes', async () => {
+  const id = await server();
+  github.world.down = true;
+  await change(id);
+  github.world.down = false;
+  await newestChange(db, id);
+  await db.query("UPDATE component_changes SET asked_at = asked_at - interval '3 minutes'", []);
+  again();
+  await followChanges(db);
+  expect(await newestChange(db, id)).toMatchObject({ result: 'not_started', undo: null });
+});
+
+test('no runner for 15 minutes: stopped, so that it does not happen tomorrow', async () => {
+  const id = await server();
+  github.world.auto = false;
+  await change(id);
+  await db.query("UPDATE component_changes SET asked_at = asked_at - interval '16 minutes'", []);
+  await newestChange(db, id);
+  expect(started()[0].conclusion).toBe('cancelled');
+  expect(await newestChange(db, id)).toMatchObject({ result: 'no_runner' });
+});
+
+test('it can be stopped while it waits, and not once it runs', async () => {
+  const id = await server();
+  github.world.auto = false;
+  await change(id);
+  await newestChange(db, id);
+  expect(await stopChange(db, asking(), id)).toEqual({});
+  expect(await newestChange(db, id)).toMatchObject({ result: 'cancelled' });
+  await change(id);
+  Object.assign(started()[1].jobs[0], { status: 'in_progress' });
+  again();
+  await newestChange(db, id);
+  expect(await stopChange(db, asking(), id)).toEqual({ refused: 'changed' });
+});
+
+test('a newer deploy took its place in the line', async () => {
+  const id = await server();
+  github.world.auto = false;
+  await change(id);
+  const run = started()[0];
+  Object.assign(run, { status: 'completed', conclusion: 'cancelled' });
+  run.jobs.forEach((job: any, i: number) => Object.assign(job, { status: 'completed', conclusion: ['success', 'success', 'cancelled', 'skipped'][i] }));
+  expect(await newestChange(db, id)).toMatchObject({ result: 'replaced' });
+});
+
+test('the panel restarts in the middle: the change is picked up again', async () => {
+  const id = await server();
+  github.world.auto = false;
+  await change(id);
+  delete (globalThis as any).panelRuns;
+  await closeOpenEntries(db);
+  expect((await listHistory(db, { limit: 1 }))[0].result).toBeNull();
+  const run = started()[0];
+  Object.assign(run, { status: 'completed', conclusion: 'success' });
+  run.jobs.forEach((job: any) => Object.assign(job, { status: 'completed', conclusion: 'success' }));
+  await followChanges(db);
+  expect((await listHistory(db, { limit: 1 }))[0].result).toBe('done');
+});
