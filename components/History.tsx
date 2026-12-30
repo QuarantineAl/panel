@@ -89,7 +89,7 @@ export function History({ servers, initial, pageSize, now, org, logo, wanted }: 
                   <div className="grow">
                     <b>{result === 'done' ? done : tried}</b>
                     {result === null ? <span className="pill starting">{entry.action.startsWith('component.') ? 'Still going' : 'Waiting for the server'}</span>
-                      : result === 'replaced' ? <span className="pill">Went with a newer deploy</span>
+                      : result === 'replaced' ? <span className="pill">Left to a newer deploy</span>
                       : result === 'unconfirmed' ? <span className="pill unexpected">Can&apos;t tell whether it worked</span>
                       : result !== 'done' && <span className="pill attention">Not done</span>}
                     {result && result !== 'done' && result !== 'unconfirmed' && <small>{entry.action.startsWith('component.') ? whyComponent(result) : why(result, entry.target ?? undefined)}</small>}

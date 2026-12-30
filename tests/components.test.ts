@@ -198,7 +198,7 @@ test('no runner for 15 minutes: stopped, so that it does not happen tomorrow', a
   await db.query("UPDATE component_changes SET asked_at = asked_at - interval '16 minutes'", []);
   await newestChange(db, id);
   expect(started()[0].conclusion).toBe('cancelled');
-  expect(await newestChange(db, id)).toMatchObject({ result: 'no_runner' });
+  expect(await settled(id)).toMatchObject({ result: 'no_runner', undo: null });
 });
 
 test('it can be stopped while it waits, and not once it runs', async () => {
@@ -207,12 +207,51 @@ test('it can be stopped while it waits, and not once it runs', async () => {
   await change(id);
   await newestChange(db, id);
   expect(await stopChange(db, asking(), id)).toEqual({});
-  expect(await newestChange(db, id)).toMatchObject({ result: 'cancelled' });
+  expect(await settled(id)).toMatchObject({ result: 'cancelled', failedStep: 'allow', undo: null });
   await change(id);
   Object.assign(started()[1].jobs[0], { status: 'in_progress' });
   again();
   await newestChange(db, id);
   expect(await stopChange(db, asking(), id)).toEqual({ refused: 'changed' });
+});
+
+test('stopped too late: the panel looks again, and git may have it already', async () => {
+  const id = await server();
+  github.world.auto = false;
+  await change(id);
+  await newestChange(db, id); // it still waits
+  const jobs = started()[0].jobs;
+  Object.assign(jobs[0], { status: 'completed', conclusion: 'success' });
+  Object.assign(jobs[1], { status: 'in_progress' });
+  expect(await stopChange(db, asking(), id)).toEqual({ refused: 'changed' });
+  // Someone cancels it on GitHub while it writes: nobody knows whether it did.
+  Object.assign(started()[0], { status: 'completed', conclusion: 'cancelled' });
+  Object.assign(jobs[1], { status: 'completed', conclusion: 'cancelled' });
+  expect(await settled(id)).toMatchObject({ result: 'cancelled', failedStep: 'write', undo: { action: 'off' } });
+});
+
+test('a failed change is in git, so the next deploy brings it: first undo it', async () => {
+  const id = await server();
+  github.world.fail = 'deploy';
+  await change(id);
+  await settled(id);
+  expect(await change(id, OFF)).toEqual({ refused: 'unfinished' });
+  expect(await newestChange(db, id)).toMatchObject({ app: 'n8n', undo: { action: 'off' } });
+  github.world.fail = null;
+  expect(await change(id, { action: 'off' })).toHaveProperty('id');
+  await settled(id);
+  expect(await change(id, OFF)).toHaveProperty('id');
+});
+
+test('lost for hours, and then GitHub answers: the change ends as it did', async () => {
+  const id = await server();
+  await change(id);
+  await db.query("UPDATE component_changes SET asked_at = asked_at - interval '4 hours'", []);
+  github.world.down = true;
+  again();
+  expect(await newestChange(db, id)).toMatchObject({ result: 'unconfirmed' });
+  github.world.down = false;
+  await vi.waitFor(async () => { again(); expect(await newestChange(db, id)).toMatchObject({ result: 'done' }); });
 });
 
 test('a newer deploy took its place in the line', async () => {
@@ -222,8 +261,8 @@ test('a newer deploy took its place in the line', async () => {
   const run = started()[0];
   Object.assign(run, { status: 'completed', conclusion: 'cancelled' });
   run.jobs.forEach((job: any, i: number) => Object.assign(job, { status: 'completed', conclusion: ['success', 'success', 'cancelled', 'skipped'][i] }));
-  expect(await newestChange(db, id)).toMatchObject({ result: 'replaced', undo: null });
-  expect(await repeatChange(db, asking(), id)).toEqual({ refused: 'changed' });
+  // Or someone cancelled it on GitHub: it looks the same, so it can be undone.
+  expect(await newestChange(db, id)).toMatchObject({ result: 'replaced', undo: { action: 'off' } });
 });
 
 test('the panel restarts in the middle: the change is picked up again', async () => {

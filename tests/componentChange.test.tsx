@@ -105,6 +105,28 @@ test('a failed deploy: the reason, undo and try again', async () => {
   expect(actions.changeComponent).toHaveBeenCalledWith('one', { action: 'off', app: 'n8n', version: '', expect: '' }, undefined);
 });
 
+test('undo on prod: the old version is what the server runs, and git must get it back', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ base: 'b', head: 'a'.repeat(40), more: false, commits: [] })));
+  show(c({ version: '1.1' }), { on: { environment: 'prod' }, newest: change({ action: 'version', version: '9', undo: { action: 'version', version: '1.1' } }) });
+  await press('Undo');
+  fireEvent.change(screen.getByLabelText(/^Type/), { target: { value: 'prod' } });
+  await act(async () => {});
+  expect(button('Change the version').disabled).toBe(false);
+});
+
+test('another app has a failed change: that one first', () => {
+  show(c(), { newest: change({ app: 'shop', finishedAt: '2026-12-20T09:59:00Z', undo: { action: 'version', version: '1' }, action: 'version', version: '9' }) });
+  expect(text()).toContain('is in git, but not on dev');
+  expect(button('Shop')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Turn off…' })).toBeNull();
+});
+
+test('turned on with the default version, by a later deploy: nothing to undo', () => {
+  show(c({ version: '1.2' }), { newest: change({ result: 'replaced' }) });
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  expect(button('Turn off…')).toBeTruthy();
+});
+
 test('refused before it was saved: nothing changed, and it can be asked again', () => {
   show(c(OFF), { newest: change({ failedStep: 'write', undo: null, steps: steps('done', 'failed') }) });
   expect(text()).toContain('Nothing was changed');

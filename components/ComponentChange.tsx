@@ -3,7 +3,7 @@ import { Check, Circle, LoaderCircle, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { changeComponent, repeat, stop } from '../app/components/actions.ts';
 import type { ChangeView, ComponentRequest, Step } from '../lib/components.ts';
-import { mustTypeForComponent, usedBy } from '../lib/confirm.ts';
+import { mustTypeForComponent, onlyInGit, usedBy } from '../lib/confirm.ts';
 import type { Pending } from '../lib/messages.ts';
 import type { NodeView, ServerState } from '../lib/view.ts';
 import { Confirm } from './Confirm.tsx';
@@ -32,9 +32,8 @@ function matters(change: ChangeView, c: NodeView, now: number): boolean {
   if (change.result === null) return true;
   const age = now - Date.parse(change.finishedAt ?? change.askedAt);
   if (change.result === 'done') return age < DONE_MS;
-  // A later deploy made it true after all.
-  const there = isOn(c) === (change.action !== 'off') && (change.action === 'off' || c.version === change.version);
-  return age < FAILED_MS && !(change.failedStep === 'deploy' && there);
+  if (change.undo && change.failedStep !== 'save') return onlyInGit(change, { ...c, on: isOn(c) });
+  return age < FAILED_MS;
 }
 
 // Turning one component on or off, its version, and how that goes.
@@ -98,13 +97,16 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change }: Om
   const begin = (action: Action, wanted = '') => (typeFor(action) === null ? void start(action, wanted) : open(action, wanted));
 
   const alert = problem && <p className="why" role="alert">{whyComponent(problem)}</p>;
-  const other = job.change?.result === null && job.change.app !== c.name ? job.change.app : null;
+  const theirs = job.change && job.change.app !== c.name ? server.components.find(({ name }) => name === job.change!.app) : undefined;
+  const running = theirs && job.change!.result === null;
+  const unfinished = theirs && !running && onlyInGit(job.change!, { ...theirs, on: isOn(theirs) });
   if (change && change.result === null) {
     return <div className="act"><Progress change={change} env={env} now={now} />{alert}
       {change.steps[0]?.state === 'queued' && <button className="btn" disabled={busy} onClick={() => run(() => stop(id))}>Stop it</button>}</div>;
   }
   if (asking) {
-    const same = asking === 'version' && version.trim() === c.version;
+    // After a failed deploy the server runs the old version, and git has the new one.
+    const same = asking === 'version' && version.trim() === c.version && !(change?.undo?.action === 'version' && change.undo.version === version.trim());
     return (
       <div className="act">
         <Confirm type={typeFor(asking)} danger={asking === 'off'} busy={busy} focus={asking !== 'version'}
@@ -138,8 +140,9 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change }: Om
           <button className="btn main" disabled={busy || !current} onClick={() => run(() => repeat(id))}>Try again</button>
           <button className="btn" disabled={busy || !current} onClick={() => begin(change.undo!.action, change.undo!.version)}>Undo</button>
         </div>
-      ) : other ? (
-        <p>Another change is running on {env}: <button className="chip" onClick={() => onSelect(other)}>{server.components.find(({ name }) => name === other)?.title ?? other}</button></p>
+      ) : running || unfinished ? (
+        <p>{running ? <>Another change is running on {env}: </> : <>Another change is in git, but not on {env}. The next deploy would bring it, so try it again or undo it first: </>}
+          <button className="chip" onClick={() => onSelect(theirs!.name)}>{theirs!.title}</button></p>
       ) : !isOn(c) ? (
         <><StartNote c={c} /><button className="btn main" disabled={busy || !current} aria-busy={busy} onClick={() => begin('on')}>{busy ? 'Starting…' : prod ? 'Turn on…' : 'Turn on'}</button></>
       ) : (
@@ -252,12 +255,13 @@ function Ended({ change, env, now, server }: { change: ChangeView; env: string; 
   const said = result === 'failed' ? reason(log) : null;
   return (
     <div className="ended">
-      <h3>{failedStep === 'save' ? DOING[action][1] : result === 'replaced' ? 'Goes with a newer deploy' : DOING[action][2]}{time}</h3>
+      <h3>{failedStep === 'save' ? DOING[action][1] : result === 'replaced' ? 'Not deployed yet' : DOING[action][2]}{time}</h3>
       {said ? <p className="why" role="alert">{said}</p> : result !== 'failed' && <p className={result === 'replaced' ? '' : 'why'} role="alert">{whyComponent(result!)}</p>}
       <Steps steps={change.steps} env={env} now={now} />
-      {failedStep === 'deploy' && wasSaved(change) && <p>{env} runs what it ran before, but git has the change. Until you undo it or it works, the next deploy of {env} will try it again.</p>}
+      {failedStep === 'write' && wasSaved(change) && <p>It may be in git already. Undo it to be sure.</p>}
+      {failedStep === 'deploy' && result !== 'replaced' && <p>{env} runs what it ran before, but git has the change. Until you undo it or it works, the next deploy of {env} will try it again.</p>}
       {failedStep === 'save' && <p>It works on {env}, but its new passwords are not in git yet. Try again repeats only that.</p>}
-      {(failedStep === 'allow' || failedStep === 'write') && <p>Nothing was changed.</p>}
+      {(failedStep === 'allow' || failedStep === 'write') && !wasSaved(change) && <p>Nothing was changed.</p>}
       {log.length > 0 && <details><summary>The end of its log</summary><pre tabIndex={0}>{log.join('\n')}</pre></details>}
       <OnGitHub url={change.url} />
     </div>

@@ -12,7 +12,7 @@ import type { Pending } from './messages.ts';
 import type { Asking } from './people.ts';
 import type { Component } from './report.ts';
 import { listServers, type ServerView } from './servers.ts';
-import { mustTypeForComponent, usedBy } from './confirm.ts';
+import { mustTypeForComponent, onlyInGit, usedBy } from './confirm.ts';
 
 const START_MS = 120_000; // until GitHub must know our run
 const RUNNER_MS = 15 * 60_000; // how long the server's check may wait
@@ -61,8 +61,13 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
   // A failed deploy puts the server back, but git still has the change. So
   // undoing it looks, from the server alone, like nothing to do.
   const last = await newest(db, server.id);
-  const undo = last && last.app === app && wasSaved(last) ? inverse(last) : null;
-  if (component.wanted === (action === 'on') && !(undo?.action === action && undo.version === version)) return { refused: 'changed' };
+  const undo = last && wasSaved(last) ? inverse(last) : null;
+  if (last && last.app !== app) {
+    // Its deploy would bring the failed one along, and fail like it.
+    const other = server.report.components.find(({ name }) => name === last.app);
+    if (other && onlyInGit({ ...last, failedStep: last.failed_step, undo }, { ...other, on: other.wanted })) return { refused: 'unfinished' };
+  }
+  if (component.wanted === (action === 'on') && !(last?.app === app && undo?.action === action && undo.version === version)) return { refused: 'changed' };
   const needed = mustTypeForComponent(action, app, server.environment, usedBy(app, server.report.components).length > 0);
   if (needed !== null && !(typeof typed === 'string' && typed.trim().toLowerCase() === needed)) return { refused: 'typed' };
   // On prod, someone has seen the list of what comes along.
@@ -151,7 +156,8 @@ function seenOf(id: string): Seen {
 async function look(db: Db, row: Row): Promise<void> {
   const seen = seenOf(row.id);
   if (seen.reading) return seen.reading;
-  if (Date.now() - seen.at < AGAIN_MS || (row.result !== null && seen.at > 0)) return;
+  const ended = row.result !== null && row.result !== 'unconfirmed';
+  if (Date.now() - seen.at < AGAIN_MS || (ended && seen.at > 0)) return;
   seen.reading = (async () => {
     try {
       const age = Date.now() - row.asked_at.getTime();
@@ -170,13 +176,16 @@ async function look(db: Db, row: Row): Promise<void> {
       Object.assign(seen, { steps, url: now.run.html_url, silent: false });
       const failed = [...jobOf].find(([, job]) => job.conclusion !== null && !['success', 'skipped'].includes(job.conclusion));
       if (failed?.[1].conclusion === 'failure') seen.log = await readLog(db, failed[1].id).catch(() => []);
-      if (row.result !== null) return;
+      if (ended) return;
       if (now.run.status !== 'completed') {
-        // A runner that is off would do it whenever it comes back.
-        if (steps[0].state === 'queued' && age > RUNNER_MS) { await cancelRun(db, run); await finish(db, row.id, 'no_runner', 'allow'); }
-        else if (age > LOST_MS) await finish(db, row.id, 'unconfirmed', null);
+        if (age > LOST_MS && row.result === null) await finish(db, row.id, 'unconfirmed', null);
+        // A runner that is off would do it whenever it comes back. How it
+        // ended is read next time: it may have started just now.
+        if (steps[0].state === 'queued' && age > RUNNER_MS) await cancelRun(db, run);
       } else if (now.run.conclusion === 'success') await finish(db, row.id, 'done', null);
+      else if (failed?.[0] === 'allow' && failed[1].conclusion === 'cancelled' && age > RUNNER_MS) await finish(db, row.id, 'no_runner', 'allow');
       // A newer deploy took this one's place in the line, and brings it too.
+      // Or someone cancelled it on GitHub: from here it looks the same.
       else if (failed?.[0] === 'deploy' && failed[1].conclusion === 'cancelled' && !failed[1].runner_id) await finish(db, row.id, 'replaced', 'deploy');
       else await finish(db, row.id, failed?.[1].conclusion === 'failure' || !failed ? 'failed' : 'cancelled', failed?.[0] ?? null);
     } catch (error) {
@@ -197,9 +206,10 @@ const newest = async (db: Db, serverId: string): Promise<Row | undefined> =>
 const inverse = (row: Row): ChangeView['undo'] =>
   !row.was_on ? { action: 'off', version: '' } : row.action === 'off' ? { action: 'on', version: row.was_version } : { action: 'version', version: row.was_version };
 
-// Steps before "write" changed nothing, so there is nothing to undo.
-// Replaced by a newer deploy: that one has it.
-const wasSaved = ({ result, failed_step }: Row) => result !== null && result !== 'replaced' && failed_step !== null && failed_step !== 'allow' && failed_step !== 'write';
+// Until "write" worked nothing changed, so there is nothing to undo. When it
+// was cancelled in the middle, nobody knows.
+const wasSaved = ({ result, failed_step }: Row) =>
+  result !== null && (failed_step === 'deploy' || failed_step === 'save' || (failed_step === 'write' && result === 'cancelled'));
 
 // The newest change of a server, or null. Waits for GitHub only so long: then
 // it says what is known, and the next question has the rest.
@@ -225,10 +235,16 @@ export async function stopChange(db: Db, asking: Asking, serverId: unknown): Pro
   const who = await allowed(db, asking, serverId);
   if ('refused' in who) return who;
   const row = await newest(db, who.server.id);
+  if (!row?.run_id || row.result !== null) return { refused: 'changed' };
+  const seen = seenOf(row.id);
+  await seen.reading;
+  seen.at = 0;
+  await look(db, row);
+  if (seen.silent) return { refused: 'github_down' };
   // Later than this, stopping would leave a server half-way.
-  if (!row?.run_id || row.result !== null || seenOf(row.id).steps[0]?.state !== 'queued') return { refused: 'changed' };
+  if (seen.steps[0]?.state !== 'queued') return { refused: 'changed' };
   try { await cancelRun(db, row.run_id); } catch (error) { return { refused: error instanceof GitHubError ? error.code : 'github_down' }; }
-  await finish(db, row.id, 'cancelled', 'allow');
+  seen.at = 0; // how it ended comes from GitHub
   return {};
 }
 

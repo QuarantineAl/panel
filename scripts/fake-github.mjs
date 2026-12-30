@@ -90,7 +90,11 @@ export async function startFakeGitHub() {
     const run = world.runs.get(id);
     if (!run) return send(404, {});
     if (what === '/jobs') return send(200, { jobs: run.jobs });
-    if (what === '/cancel') { Object.assign(run, { status: 'completed', conclusion: 'cancelled' }); return send(202, {}); }
+    if (what === '/cancel') {
+      Object.assign(run, { status: 'completed', conclusion: 'cancelled' });
+      for (const one of run.jobs) if (one.status !== 'completed') Object.assign(one, { status: 'completed', conclusion: 'cancelled' });
+      return send(202, {});
+    }
     if (what === '/rerun-failed-jobs') { run.run_attempt += 1; start(run); return send(201, {}); }
     return send(200, run);
   });
