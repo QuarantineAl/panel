@@ -50,6 +50,7 @@ test('turning a component on moves its box', async ({ page }) => {
 
 test('nothing moves or is drawn again while nothing changes', async ({ page }) => {
   await open(page);
+  await expect(page.locator('.opening')).toHaveCount(0);
   await node(page, 'billing').click();
   await page.waitForTimeout(600);
   const changes = await page.evaluate(() => new Promise<number>((resolve) => {
@@ -124,6 +125,42 @@ test('works with the keyboard alone', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(node(page, 'postgres')).toBeFocused();
   await expect(node(page, 'postgres')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('a report that arrives passes over the map', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.opening')).toHaveCount(0);
+  await page.mouse.move(5, 5);
+  const lit = () => page.evaluate(() => document.getAnimations().filter((a) => {
+    const { target, pseudoElement } = a.effect as KeyframeEffect;
+    return pseudoElement === '::after' && target!.matches('.node');
+  }).length);
+  await expect.poll(lit, { timeout: 15_000, intervals: [100] }).toBeGreaterThan(5);
+});
+
+test('can be used while it is still opening', async ({ page }) => {
+  await page.goto(dev.url);
+  await node(page, 'postgres').click({ force: true });
+  await expect(node(page, 'postgres')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('map and table in quick turns end where the last click says', async ({ page }) => {
+  await open(page);
+  const go = (view: string) => page.getByRole('button', { name: view, exact: true }).click();
+  await go('Table'); await go('Map'); await go('Table'); await go('Map');
+  await expect(page.locator('.map')).toBeVisible();
+  await expect(page.locator('table')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.tile, .nm')].filter((e) => e.style.viewTransitionName).length)).toBe(0);
+  expect(problems).toEqual([]);
+});
+
+test('light and dark: the choice is kept', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Switch between light and dark' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  expect(problems).toEqual([]);
 });
 
 test('with reduced motion nothing runs', async ({ browser }) => {

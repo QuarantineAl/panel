@@ -1,16 +1,16 @@
 'use client';
 import { Globe } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { NodeView, ServerState } from '../lib/view.ts';
 import { Tile } from './icons.tsx';
-import { SHORT } from './labels.ts';
+import { isBad, SHORT } from './labels.ts';
 import { boxIn, drawLines, relatedTo, type Box } from './lines.ts';
-import { glide, OUT, still } from './motion.ts';
+import { glide, glow, OUT, ring, still } from './motion.ts';
 
-type Props = { server: ServerState; current: boolean; selected: string | null; onSelect(name: string | null): void };
+type Props = { server: ServerState; current: boolean; opening: boolean; selected: string | null; onSelect(name: string | null): void };
 
 // The server as a sealed box, with Traefik in its one opening.
-export function ServerMap({ server, current, selected, onSelect }: Props) {
+export function ServerMap({ server, current, opening, selected, onSelect }: Props) {
   const map = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const nodes = useRef(new Map<string, HTMLElement>());
@@ -28,7 +28,7 @@ export function ServerMap({ server, current, selected, onSelect }: Props) {
   useLayoutEffect(() => {
     const old = places.current;
     places.current = new Map([...nodes.current].map(([name, element]) => [name, boxIn(map.current!, element)]));
-    if (still()) return;
+    if (still() || !old.size) return; // the first time, the styles let them in
     let n = 0;
     for (const [name, box] of places.current) {
       const from = old.get(name);
@@ -41,8 +41,48 @@ export function ServerMap({ server, current, selected, onSelect }: Props) {
     }
   }, [layout]);
 
+  // A component that fails or recovers says so once.
+  const known = useRef<{ id: string; states: Map<string, NodeView['state']> } | null>(null);
+  const states = components.map((c) => c.state).join();
+  useEffect(() => {
+    const before = known.current;
+    known.current = current ? { id: server.id, states: new Map(components.map((c) => [c.name, c.state])) } : null;
+    if (!current || before?.id !== server.id) return;
+    for (const c of components) {
+      const was = before.states.get(c.name);
+      const box = nodes.current.get(c.name);
+      if (!box || was === undefined || was === c.state) continue;
+      if (isBad(c)) ring(box, c.state === 'unexpected' ? 'var(--warning)' : 'var(--danger)', { times: 2 });
+      else if (c.state === 'running') {
+        ring(box, 'var(--success)');
+        if (!still()) box.querySelector('.tile')!.animate([{ transform: 'none' }, { transform: 'scale(1.18)', offset: 0.35 }, { transform: 'none' }], { duration: 420, easing: OUT });
+      }
+    }
+  }, [server.id, current, states]);
+
+  // Every report that arrives passes over the map as a wave of light, from
+  // Traefik outward: these are the components the server just vouched for.
+  const heard = useRef({ id: server.id, at: server.reportedAt });
+  useEffect(() => {
+    const before = heard.current;
+    heard.current = { id: server.id, at: server.reportedAt };
+    if (!current || id || opening || still() || before.id !== server.id || before.at === server.reportedAt) return;
+    const door = places.current.get('traefik');
+    if (!door) return;
+    for (const c of components) {
+      const box = places.current.get(c.name);
+      if (c.state === 'running' && box) glow(nodes.current.get(c.name)!, 'var(--success)', Math.hypot(box.l - door.l, box.m - door.m) * 0.6, 0.4);
+    }
+  }, [server.id, server.reportedAt]);
+
+  const drawn = useRef<{ id: string | null; chosen: boolean }>({ id: null, chosen: false });
   useLayoutEffect(() => {
-    const draw = () => drawLines({ svg: svg.current!, map: map.current!, nodes: nodes.current, components, id, chosen: id === selected, current });
+    const draw = () => {
+      const chosen = id !== null && id === selected;
+      const { current: last } = drawn;
+      drawLines({ svg: svg.current!, map: map.current!, nodes: nodes.current, components, id, chosen, current, grow: last.id !== id, touch: chosen && !(last.chosen && last.id === id) });
+      drawn.current = { id, chosen };
+    };
     draw();
     let first = true; // observing calls once right away
     const watch = new ResizeObserver(() => {
@@ -56,8 +96,10 @@ export function ServerMap({ server, current, selected, onSelect }: Props) {
     // must not draw them again.
   }, [look]);
 
+  // Arriving, the first boxes are far apart in time and the last ones close.
+  let place = 0;
   const node = (c: NodeView) => (
-    <button key={c.name} data-node={c.name} data-s={c.state} title={c.title.length > 16 ? c.title : undefined} aria-pressed={selected === c.name}
+    <button key={c.name} style={{ '--in': `${Math.round(120 + 75 * Math.sqrt(place++))}ms` } as CSSProperties} data-node={c.name} data-s={c.state} title={c.title.length > 16 ? c.title : undefined} aria-pressed={selected === c.name}
       className={['node', selected === c.name && 'sel', related?.has(c.name) && 'rel'].filter(Boolean).join(' ')}
       ref={(element) => { if (element) nodes.current.set(c.name, element); return () => { nodes.current.delete(c.name); }; }}
       onClick={() => onSelect(selected === c.name ? null : c.name)}
@@ -73,10 +115,11 @@ export function ServerMap({ server, current, selected, onSelect }: Props) {
   };
 
   return (
-    <div className={related ? 'map focus' : 'map'} ref={map}>
+    <div className={['map', related && 'focus', opening && 'opening'].filter(Boolean).join(' ')} ref={map}>
       <svg className="lines" ref={svg} aria-hidden="true" />
       <div className="outside"><Globe className="i" aria-hidden />Internet</div>
       <div className="wall">
+        {opening && <svg className="draw" aria-hidden="true"><rect pathLength={1} /></svg>}
         <span className="addr">{server.domain}</span>
         <div className="gate">{components.filter((c) => c.category === 'entry').map(node)}</div>
         <div className="inside">
