@@ -1,5 +1,16 @@
+import type { Refusal } from '../lib/identity.ts';
+
 // Shown instead of the panel to anyone who may not see it.
-export function Door({ reason }: { reason: 'no-login' | 'no-role' }) {
+export function Door({ reason }: { reason: Refusal }) {
+  if (reason === 'unavailable') {
+    return (
+      <main className="page plain">
+        <h1>Your login can&apos;t be checked</h1>
+        <p className="sub">Zitadel, the platform&apos;s sign-in, does not answer. On its server, look at <code>quarantine status</code>.</p>
+        <p><a className="btn main" href="/">Try again</a></p>
+      </main>
+    );
+  }
   return (
     <main className="page plain">
       {reason === 'no-role' ? (

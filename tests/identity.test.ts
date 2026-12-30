@@ -1,6 +1,6 @@
-import { generateKeyPair } from 'jose';
+import { generateKeyPair, jwtVerify } from 'jose';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { verifyAdmin } from '../lib/identity.ts';
+import { verifyAdmin, zitadelKeys } from '../lib/identity.ts';
 import { CLIENT_ID, PROJECT_ID, startFakeLogin } from '../scripts/fake-login.mjs';
 
 let login: Awaited<ReturnType<typeof startFakeLogin>>;
@@ -25,6 +25,8 @@ test.each([
   ['another issuer', { iss: 'https://evil.test' }],
   ['meant for another app', { aud: ['other'] }],
   ['asked for by another app', { azp: 'other' }],
+  ['asked for by another app, said elsewhere', { azp: undefined, client_id: 'other' }],
+  ['asked for by nobody', { azp: undefined }],
   ['expired', { exp: Math.floor(Date.now() / 1000) - 60 }],
   ['without an end', { exp: undefined }],
   ['without a person', { sub: undefined }],
@@ -49,7 +51,22 @@ test('when Zitadel does not answer nobody gets in, and the log says why', async 
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   const token = await login.token();
   vi.stubEnv('OIDC_ISSUER', 'http://127.0.0.1:9');
-  expect(await verifyAdmin(`Bearer ${token}`)).toBe('no-login');
+  expect(await verifyAdmin(`Bearer ${token}`)).toBe('unavailable');
   expect(log).toHaveBeenCalledOnce();
   vi.stubEnv('OIDC_ISSUER', login.issuer);
+});
+
+test("Zitadel going down does not end logins: its last keys count for 12 hours", async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const other = await startFakeLogin();
+  let now = 0;
+  const get = zitadelKeys(other.issuer, () => now, 1);
+  const token = await other.token({ exp: Math.floor(Date.now() / 1000) + 99 * 3600 });
+  const check = () => jwtVerify(token, get);
+  await check();
+  other.close();
+  await new Promise((r) => setTimeout(r, 10)); // past the 1 ms cache
+  for (now of [1_000, 20_000, 11 * 3600_000]) await check();
+  now = 13 * 3600_000;
+  await expect(check()).rejects.toThrow();
 });

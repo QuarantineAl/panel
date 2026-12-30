@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { migrate, type Db } from '../lib/db.ts';
 import { createJoinCode, joinServer, listServers, recordReport, revokeServer } from '../lib/servers.ts';
 import { testDb } from './helpers/db.ts';
-import { NOW, report } from './helpers/report.ts';
+import { componentState } from '../lib/state.ts';
+import { component, container, NOW, report } from './helpers/report.ts';
 
 const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
 const DEV = { environment: 'dev', domain: 'dev.example.test' };
@@ -139,4 +140,19 @@ test('migrations can run again', async () => {
   await join();
   await migrate(db);
   expect(await listServers(db, NOW)).toHaveLength(1);
+});
+
+test('a runner that crashes at every start needs attention after two minutes', async () => {
+  const { token } = await join();
+  const send = async (state: string, seconds: number) => {
+    const r = report();
+    r.components = [component([container({ service: 'runner', state, exit_code: 1, finished_at: at(seconds - 2).toISOString() })], { name: 'runner' })];
+    expect(await recordReport(db, token, r, at(seconds))).toBe('ok');
+    const [{ report: stored, runnerLastUp }] = await listServers(db, at(seconds));
+    return componentState(stored!.components[0], at(seconds), runnerLastUp);
+  };
+  expect(await send('running', 0)).toBe('running');
+  for (let s = 10; s <= 120; s += 10) expect(await send('restarting', s)).toBe('running');
+  expect(await send('restarting', 130)).toBe('attention');
+  expect(await send('running', 140)).toBe('running');
 });

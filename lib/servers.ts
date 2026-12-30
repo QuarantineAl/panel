@@ -2,7 +2,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import type { Db, Query } from './db.ts';
 import { isUnavailable, reportSchema, type Report } from './report.ts';
-import { componentState } from './state.ts';
+import { componentState, runnerLastUp, type LastUp } from './state.ts';
 
 const CODE_MINUTES = 15;
 const SILENT_MS = 30_000; // longer than this without a call: not reachable
@@ -20,6 +20,7 @@ export type ServerView = {
   report: Report | null; // the last good one, from reportedAt
   reportedAt: Date | null;
   since: Record<string, Date | null>;
+  runnerLastUp: LastUp;
 };
 
 // Codes and tokens are long and random, so a plain hash is enough.
@@ -68,10 +69,14 @@ export async function revokeServer(db: Db, id: string, actor: string, now: Date)
   });
 }
 
+// Asked before a report is read, so that nobody else can send big ones.
+export const isServerToken = async (db: Db, token: string): Promise<boolean> =>
+  (await db.query('SELECT 1 FROM servers WHERE token_hash = $1 AND revoked_at IS NULL', [hash(token)])).length > 0;
+
 export async function recordReport(db: Db, token: string, body: unknown, now: Date): Promise<'ok' | 'unauthorized' | 'unreadable'> {
   return db.transaction(async (query) => {
-    const [server] = await query<{ id: string; reported_at: Date | null }>(
-      'SELECT id, reported_at FROM servers WHERE token_hash = $1 AND revoked_at IS NULL FOR UPDATE', [hash(token)]);
+    const [server] = await query<{ id: string; reported_at: Date | null; runner_last_up: LastUp }>(
+      'SELECT id, reported_at, runner_last_up FROM servers WHERE token_hash = $1 AND revoked_at IS NULL FOR UPDATE', [hash(token)]);
     if (!server) return 'unauthorized';
 
     const parsed = reportSchema.safeParse(body);
@@ -83,9 +88,12 @@ export async function recordReport(db: Db, token: string, body: unknown, now: Da
     }
 
     const report = parsed.data;
-    await query('UPDATE servers SET last_seen_at = $2, reported_at = $2, last_report = $3, problem = NULL WHERE id = $1', [server.id, now, JSON.stringify(report)]);
-    const states = Object.fromEntries(report.components.map((c) => [c.name, componentState(c, now)]));
     const watched = server.reported_at !== null && now.getTime() - server.reported_at.getTime() <= GAP_MS;
+    const lastUp = runnerLastUp(report, watched ? server.runner_last_up : {}, now);
+    await query('UPDATE servers SET last_seen_at = $2, reported_at = $2, last_report = $3, runner_last_up = $4, problem = NULL WHERE id = $1', [
+      server.id, now, JSON.stringify(report), JSON.stringify(lastUp),
+    ]);
+    const states = Object.fromEntries(report.components.map((c) => [c.name, componentState(c, now, lastUp)]));
     await query('DELETE FROM component_states WHERE server_id = $1 AND NOT ($2::jsonb ? component)', [server.id, JSON.stringify(states)]);
     // since: the moment we saw it change; null when we could have missed one.
     await query(
@@ -113,6 +121,7 @@ export async function listServers(db: Db, now: Date): Promise<ServerView[]> {
     // Checked again: an older version of the panel may have stored it.
     report: reportSchema.safeParse(row.last_report).data ?? null,
     reportedAt: row.reported_at,
+    runnerLastUp: row.runner_last_up,
     since: Object.fromEntries(Object.entries(row.since ?? {}).map(([name, at]) => [name, at ? new Date(at as string) : null])),
   }));
 }

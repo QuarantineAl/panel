@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
-import { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState, useTransition } from 'react';
 import { newJoinCode, removeServer } from '../app/servers/actions.ts';
 import { Bar } from './Bar.tsx';
 import { Command } from './Copy.tsx';
@@ -14,6 +15,12 @@ export function Servers({ servers, now, panelUrl, org, logo }: Props) {
   const [removing, setRemoving] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, start] = useTransition();
+  const router = useRouter();
+  // A server that just joined shows up by itself, next to its code.
+  useEffect(() => {
+    const timer = setInterval(() => { if (!document.hidden) router.refresh(); }, 5_000);
+    return () => clearInterval(timer);
+  }, [router]);
   const run = (work: () => Promise<void>) => start(async () => {
     setFailed(false);
     try { await work(); } catch { setFailed(true); }
@@ -35,7 +42,7 @@ export function Servers({ servers, now, panelUrl, org, logo }: Props) {
                 <span className="confirm">
                   <span>The panel forgets it. Nothing changes on the server.</span>
                   <button className="btn danger" disabled={busy} onClick={() => run(async () => { await removeServer(server.id); setRemoving(null); })}>Remove {server.environment}</button>
-                  <button className="btn" onClick={() => setRemoving(null)}>Keep it</button>
+                  <button className="btn" autoFocus onClick={() => setRemoving(null)}>Keep it</button>
                 </span>
               ) : <button className="btn" onClick={() => setRemoving(server.id)}>Remove{' '}<span className="vh">{server.environment}</span></button>}
             </li>

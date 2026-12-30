@@ -33,7 +33,7 @@ export function stateView(servers: ServerView[], now: Date): StateView {
   return { now: now.toISOString(), servers: servers.map(serverState) };
 }
 
-function serverState({ report, reportedAt, since, ...server }: ServerView): ServerState {
+function serverState({ report, reportedAt, since, runnerLastUp, ...server }: ServerView): ServerState {
   const at = reportedAt ?? new Date(0);
   return {
     id: server.id,
@@ -45,11 +45,11 @@ function serverState({ report, reportedAt, since, ...server }: ServerView): Serv
     reportedAt: report && reportedAt ? reportedAt.toISOString() : null,
     coreVersion: report?.core_version ?? '',
     host: report?.host ?? null,
-    summary: report ? summarize(report, at) : { running: 0, attention: 0 },
+    summary: report ? summarize(report, at, runnerLastUp) : { running: 0, attention: 0 },
     components: uniqueByName(report?.components ?? []).map((c) => ({
       name: c.name, title: c.title, summary: c.summary, category: c.category,
       always_on: c.always_on, version: c.version, url: c.url, needs: c.needs,
-      ...explain(c, at),
+      ...explain(c, at, runnerLastUp),
       since: since[c.name]?.toISOString() ?? null,
       containers: c.containers.map((one) => ({ service: one.service, bad: problem(one) !== null, running: one.state === 'running' })),
     })),

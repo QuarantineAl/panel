@@ -3,7 +3,10 @@
 // is dropped, and long text is cut.
 import { z } from 'zod';
 
-const text = z.string().transform((value) => value.slice(0, 500));
+// No control characters, and no emoji cut in half: Postgres refuses both.
+const text = z.string().transform((value) => value.replace(/\p{Cc}+/gu, ' ').slice(0, 500).toWellFormed());
+// The page puts names into commands for people to copy, so they are strict.
+const name = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,62}$/);
 const size = z.number().nonnegative();
 
 const container = z.object({
@@ -17,7 +20,7 @@ const container = z.object({
 });
 
 const component = z.object({
-  name: text,
+  name,
   title: text,
   summary: text,
   // Which part of the map it is in. A newer core may know more of them.
@@ -26,7 +29,7 @@ const component = z.object({
   always_on: z.boolean(),
   version: text,
   url: z.union([z.literal(''), z.url({ protocol: /^https$/, hostname: z.regexes.domain }).max(500)]),
-  needs: z.array(text).max(50),
+  needs: z.array(name).max(50),
   services: z.array(text).max(50).default([]), // what should run
   interface_up: z.boolean().nullable(), // the VPN only
   containers: z.array(container).max(50),

@@ -27,6 +27,11 @@ export function Panel({ initial, org, logo }: { initial: StateView; org: string;
   useEffect(() => {
     const find = (query: string) => page.current?.querySelector<HTMLElement>(query);
     const covers = matchMedia('(max-width: 1199px)').matches;
+    // On a phone nothing else can be seen, so nothing else can be reached.
+    const phone = matchMedia('(max-width: 860px)');
+    const rest = () => document.querySelectorAll('header.bar, main > :not(aside)').forEach((e) => e.toggleAttribute('inert', phone.matches && !!selected));
+    rest();
+    phone.addEventListener('change', rest);
     if (selected && covers) find('aside [data-close]')?.focus({ preventScroll: true });
     if (!selected && before.current) {
       const name = CSS.escape(before.current);
@@ -36,6 +41,7 @@ export function Panel({ initial, org, logo }: { initial: StateView; org: string;
       find('aside .slide')?.animate([{ opacity: 0, transform: 'translateX(10px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: OUT });
     }
     before.current = selected;
+    return () => phone.removeEventListener('change', rest);
   }, [selected]);
   useEffect(() => {
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setChosen(null); };
@@ -90,25 +96,30 @@ export function Panel({ initial, org, logo }: { initial: StateView; org: string;
 function heading(server: ServerState, link: Link, now: number): { title: string; sub: string } {
   const { environment: env, reportedAt } = server;
   const old = reportedAt ? `Showing the last state it reported, ${span(reportedAt, now)} ago.` : 'It has not reported anything yet.';
-  if (!server.lastSeenAt) return { title: `Waiting for ${env}`, sub: 'It joined, and has not reported yet. That takes a few seconds when its agent runs.' };
+  if (!server.lastSeenAt || (server.reachable && !server.problem && !server.components.length)) return { title: `Waiting for ${env}`, sub: 'It joined, and has not reported yet. That takes a few seconds when its agent runs.' };
   if (!server.reachable) return { title: `${env} is not reachable`, sub: old };
   if (server.problem) return { title: `${env}'s status can't be read`, sub: old };
   if (link !== 'ok') return { title: `${env}, as it was`, sub: old };
   const on = server.components.filter(({ state }) => state !== 'off');
   const bad = on.filter(isBad).length;
+  const starting = on.filter(({ state }) => state === 'starting').length;
+  const part = (n: number, one: string, more: string) => `${n} of ${on.length} components on ${env} ${n > 1 ? more : one}`;
   return {
-    title: bad ? `${bad} of ${on.length} components on ${env} ${bad > 1 ? 'need' : 'needs'} attention` : `Everything on ${env} is running`,
+    title: bad ? part(bad, 'needs attention', 'need attention') : starting ? part(starting, 'is starting', 'are starting') : `Everything on ${env} is running`,
     sub: `${server.summary.running} running. Updated every few seconds.`,
   };
 }
 
 function Notice({ link, now, state, server }: { link: Link; now: number; state: StateView; server?: ServerState }) {
   let text: ReactNode = null;
+  // Hidden from screen readers: they would read the alert again every 5
+  // seconds. The line under the title says it too.
+  const time = (from: string) => <span aria-hidden="true">{span(from, now)}</span>;
   if (link === 'signed-out') text = <>Your session ended. <a href="/oauth2/start?rd=%2F">Sign in again</a></>;
-  else if (link === 'lost') text = `Connection lost, showing the state from ${span(state.now, now)} ago.`;
+  else if (link === 'lost') text = <>Connection lost, showing the state from {time(state.now)} ago.</>;
   else if (server && !server.lastSeenAt) text = <>Nothing after a minute? Turn on its agent: <code>quarantine app add panel-agent</code></>;
   else if (server && !server.reachable) {
-    text = <>Nothing heard for {span(server.lastSeenAt!, now)}. What runs on it may still be fine; the panel just can&apos;t tell. On the server, look at <code>docker logs quarantine-panel-agent</code>.</>;
+    text = <>Nothing heard for {time(server.lastSeenAt!)}. What runs on it may still be fine; the panel just can&apos;t tell. On the server, look at <code>docker logs quarantine-panel-agent</code>.</>;
   } else if (server?.problem === 'unreadable') {
     text = <>This server&apos;s status can&apos;t be read. Its platform and this panel are versions that don&apos;t understand each other: update the older one.</>;
   } else if (server?.problem === 'unavailable') {

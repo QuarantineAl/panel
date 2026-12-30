@@ -21,5 +21,5 @@ export async function startFakeLogin(port = 0) {
     [`urn:zitadel:iam:org:project:${PROJECT_ID}:roles`]: { 'panel:admin': { 1: 'example.test' } },
     ...claims,
   }).setProtectedHeader({ alg, kid: 'k1' }).sign(key);
-  return { issuer, token, close: () => server.close() };
+  return { issuer, token, close: () => { server.closeAllConnections(); server.close(); } };
 }

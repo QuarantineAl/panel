@@ -108,7 +108,8 @@ test('joining and removing a server', async ({ page }) => {
   const join = () => page.request.post(`${dev.url}/agent/v1/join`, { data: { code, environment: 'spare', domain: 'spare.example.test' } });
   expect((await join()).status()).toBe(200);
   expect((await join()).status()).toBe(403); // once
-  await page.reload();
+  await expect(page.getByText('spare.example.test')).toBeVisible({ timeout: 10_000 }); // by itself
+  await expect(page.getByText(code)).toBeVisible();
   await page.getByRole('button', { name: 'Remove spare' }).click();
   await page.getByRole('button', { name: 'Remove spare' }).click();
   await expect(page.getByText('spare.example.test')).toHaveCount(0);
@@ -159,5 +160,9 @@ test('fits a phone', async ({ browser }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   await node(page, 'billing').click();
   await expect(page.getByRole('button', { name: 'Close details' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => !!document.activeElement!.closest('aside'))).toBe(true); // not behind it
+  await page.keyboard.press('Escape');
+  await expect(node(page, 'billing')).toBeFocused();
   await page.close();
 });

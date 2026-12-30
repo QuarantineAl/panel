@@ -37,12 +37,14 @@ test('a component that is off', () => {
   expect(state([container({ state: 'restarting' })], { wanted: false })).toBe('unexpected');
 });
 
-test('the runner may be away for two minutes between jobs', () => {
-  const runner = (finished_at: string) => state([container({ service: 'runner', state: 'exited', finished_at })], { name: 'runner' });
-  expect(runner(ago(60))).toBe('running');
-  expect(runner(ago(121))).toBe('attention');
-  expect(runner(ago(-300))).toBe('running'); // that server's clock is ahead
-  expect(state([container({ service: 'runner', state: 'restarting', finished_at: ago(5) })], { name: 'runner' })).toBe('running');
+test('the runner may be away for two minutes between jobs, by our clock', () => {
+  const runner = (over: object, lastUp: string) =>
+    componentState(component([container({ service: 'runner', ...over })], { name: 'runner' }), NOW, { runner: lastUp });
+  expect(runner({ state: 'exited' }, ago(60))).toBe('running');
+  expect(runner({ state: 'restarting' }, ago(60))).toBe('running');
+  expect(runner({ state: 'exited' }, ago(121))).toBe('attention');
+  // A crash at every start renews finished_at. It does not help.
+  expect(runner({ state: 'restarting', exit_code: 1, finished_at: ago(5) }, ago(121))).toBe('attention');
   expect(state([], { name: 'runner' })).toBe('not-started');
 });
 
@@ -56,4 +58,9 @@ test('the VPN is a container and a network interface', () => {
 
 test('the summary of a server', () => {
   expect(summarize(report(), NOW)).toEqual({ running: 1, attention: 1 });
+});
+
+test('a VPN that is up without its gateway needs attention', () => {
+  const vpn = component([], { name: 'vpn', services: ['vpn-gateway'], interface_up: true });
+  expect(explain(vpn, NOW)).toMatchObject({ state: 'attention', why: expect.arrayContaining(['vpn-gateway is missing']) });
 });

@@ -9,6 +9,7 @@ export async function GET(request: Request): Promise<Response> {
   const who = await verifyAdmin(request.headers.get('authorization'));
   if (who === 'no-login') return new Response(null, { status: 401, headers });
   if (who === 'no-role') return new Response(null, { status: 403, headers });
+  if (who === 'unavailable') return new Response(null, { status: 503, headers });
   const now = new Date();
   return Response.json(stateView(await listServers(getDb(), now), now), { headers });
 }

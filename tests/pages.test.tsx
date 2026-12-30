@@ -10,9 +10,11 @@ import { component, container, NOW, report } from './helpers/report.ts';
 
 const actions = vi.hoisted(() => ({ newJoinCode: vi.fn(), removeServer: vi.fn() }));
 vi.mock('../app/servers/actions.ts', () => actions);
+const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
 
 const server = (over: Partial<ServerView> = {}): ServerView => ({
-  id: 'one', environment: 'dev', domain: 'dev.example.test', joinedAt: NOW, lastSeenAt: NOW, reachable: true, problem: null, report: report(), reportedAt: NOW, since: {}, ...over,
+  id: 'one', environment: 'dev', domain: 'dev.example.test', joinedAt: NOW, lastSeenAt: NOW, reachable: true, problem: null, report: report(), reportedAt: NOW, since: {}, runnerLastUp: {}, ...over,
 });
 const state = (...servers: ServerView[]) => stateView(servers, NOW);
 const show = (initial: StateView) => render(<Panel initial={initial} org="Example" logo={null} />);
@@ -80,6 +82,16 @@ describe('the map', () => {
   });
 });
 
+test('starting is not running yet, and nothing at all is not everything', () => {
+  const r = report();
+  r.components = [component([container({ health: 'starting' })])];
+  show(state(server({ report: r })));
+  expect(title()).toBe('1 of 1 components on dev is starting');
+  cleanup();
+  show(state(server({ report: null })));
+  expect(title()).toBe('Waiting for dev');
+});
+
 describe('when the state is not known', () => {
   const minutesAgo = (n: number) => new Date(NOW.getTime() - n * 60_000);
   const isGrey = () => document.querySelector('main')!.classList.contains('gone');
@@ -105,6 +117,12 @@ describe('when the state is not known', () => {
 });
 
 describe('staying up to date', () => {
+  test('an old page that comes back is asked for again at once, and not trusted', async () => {
+    answer = async () => { throw new TypeError('network'); };
+    show(state(server()));
+    await pass(0);
+    expect(title()).toBe('dev, as it was');
+  });
   test('every 5 seconds', async () => {
     show(state(server()));
     const better = report();
@@ -131,6 +149,9 @@ describe('staying up to date', () => {
     await pass(5_000);
     expect(screen.getByRole('alert').textContent).toContain('Your session ended');
     expect(screen.getByRole('link', { name: 'Sign in again' })).toBeTruthy();
+    answer = async () => Response.json(state(server()));
+    await pass(60_000);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
@@ -150,6 +171,11 @@ describe('servers page', () => {
     fireEvent.click(node(/^Remove dev/));
     await pass(0);
     expect(actions.removeServer).toHaveBeenCalledWith('x');
+  });
+  test('keeps itself fresh', async () => {
+    page();
+    await pass(5_000);
+    expect(router.refresh).toHaveBeenCalled();
   });
   test('says when it failed', async () => {
     actions.newJoinCode.mockRejectedValue(new Error('nope'));

@@ -1,7 +1,7 @@
 // Who is asking. The login proxy in front passes on the person's ID token;
 // it is checked here on every request, because other containers can reach the
 // panel without the proxy.
-import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload } from 'jose';
+import { createLocalJWKSet, createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 
 const ADMIN_ROLE = 'panel:admin';
 
@@ -13,15 +13,50 @@ const setting = (name: string) => {
   return value;
 };
 
-// Zitadel's public keys, kept for a while and fetched again when a new one
-// appears. The address is ours, never one from a token.
-let keys: { issuer: string; get: ReturnType<typeof createRemoteJWKSet> } | undefined;
+const OLD_KEYS_MS = 12 * 3600_000; // as long as a login lasts
+const RETRY_MS = 30_000;
+
+// Zitadel's public keys, fetched again every 10 minutes and when a new one
+// appears. While Zitadel is down the last ones still count: that is when the
+// panel is needed most. The address is ours, never one from a token.
+export function zitadelKeys(issuer: string, now = Date.now, cacheMaxAge = 600_000): JWTVerifyGetKey {
+  const remote = createRemoteJWKSet(new URL(`${issuer}/oauth/v2/keys`), { timeoutDuration: 5_000, cacheMaxAge });
+  let good = -Infinity;
+  let failed = -Infinity;
+  return async (header, token) => {
+    const old = () => {
+      const jwks = remote.jwks();
+      return jwks && now() - good <= OLD_KEYS_MS ? createLocalJWKSet(jwks)(header, token) : null;
+    };
+    if (now() - failed <= RETRY_MS) {
+      const key = await old();
+      if (key) return key;
+    }
+    try {
+      const key = await remote(header, token);
+      good = now();
+      return key;
+    } catch (error) {
+      if (isTokenProblem(error)) throw error;
+      // Anything else means nobody new can get in: say why in the log.
+      console.error(`login: could not get Zitadel's keys: ${(error as Error).message}`);
+      failed = now();
+      const key = await old();
+      if (key) return key;
+      throw error;
+    }
+  };
+}
+
+let keys: { issuer: string; get: JWTVerifyGetKey } | undefined;
 function keysOf(issuer: string) {
-  if (keys?.issuer !== issuer) keys = { issuer, get: createRemoteJWKSet(new URL(`${issuer}/oauth/v2/keys`), { timeoutDuration: 5_000 }) };
+  if (keys?.issuer !== issuer) keys = { issuer, get: zitadelKeys(issuer) };
   return keys.get;
 }
 
-export async function verifyAdmin(authorization: string | null): Promise<Admin | 'no-login' | 'no-role'> {
+export type Refusal = 'no-login' | 'no-role' | 'unavailable'; // unavailable: Zitadel's keys can't be had
+
+export async function verifyAdmin(authorization: string | null): Promise<Admin | Refusal> {
   const issuer = setting('OIDC_ISSUER');
   const clientId = setting('OIDC_CLIENT_ID');
   const token = authorization?.match(/^Bearer (\S+)$/)?.[1];
@@ -32,13 +67,11 @@ export async function verifyAdmin(authorization: string | null): Promise<Admin |
       algorithms: ['RS256'], issuer, audience: clientId, requiredClaims: ['sub', 'exp', 'iat'], clockTolerance: '30s',
     }));
   } catch (error) {
-    // Anything but a bad token means nobody can get in: say why in the log.
-    if (!isTokenProblem(error)) console.error(`login: could not use Zitadel's keys: ${(error as Error).message}`);
-    return 'no-login';
+    return isTokenProblem(error) ? 'no-login' : 'unavailable';
   }
   // The audience lists every client of the project; azp is the one that
   // asked for the token.
-  if (!claims.sub || (claims.azp !== undefined && claims.azp !== clientId)) return 'no-login';
+  if (!claims.sub || (claims.azp ?? claims.client_id) !== clientId) return 'no-login';
   if (!hasRole(claims, setting('OIDC_PROJECT_ID'))) return 'no-role';
   return { id: claims.sub, email: claims.email_verified === true && typeof claims.email === 'string' ? claims.email : null };
 }
