@@ -1,0 +1,60 @@
+// What the panel and a server say to each other about people. The other side
+// is `lib/panel.sh` in QuarantineAl/platform.
+import { z } from 'zod';
+
+// Shown on the page: no control characters, and not endless.
+const shown = z.string().transform((value) => value.replace(/\p{Cc}+/gu, ' ').slice(0, 300).toWellFormed());
+const typed = z.string().trim().min(1).max(100).regex(/^\P{Cc}*$/u).refine((value) => value.isWellFormed());
+const userId = z.string().regex(/^[0-9]{1,30}$/);
+export const emailSchema = z.string().trim().regex(/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,180}\.[A-Za-z]{2,}$/);
+const role = z.object({ app: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/), role: z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/) });
+const shownRole = z.object({ app: shown, role: shown });
+
+const person = z.object({
+  user_id: userId, email: shown, email_verified: z.boolean(), name: shown, state: shown,
+  team: z.boolean(), zitadel_admin: z.boolean(), shared_email: z.boolean(), roles: z.array(shownRole).max(1000),
+});
+const app = z.object({ app: shown, title: shown, open: z.boolean(), note: shown, roles: z.array(z.object({ key: shown, title: shown })).max(1000) });
+const signup = z.object({ open: z.boolean(), switchable: z.boolean() });
+export type Person = z.infer<typeof person>;
+export type App = z.infer<typeof app>;
+export type Signup = z.infer<typeof signup>;
+
+const who = z.object({ user_id: userId, email: emailSchema });
+const nothing = z.object({});
+
+export const READS = {
+  'people.list': {
+    args: z.object({ group: z.enum(['team', 'apps']), search: z.string().max(100).regex(/^\P{Cc}*$/u), offset: z.number().int().min(0).max(1_000_000), limit: z.number().int().min(1).max(50) }),
+    result: z.object({ total: z.number().int().nonnegative(), people: z.array(person).max(50) }),
+  },
+  'people.apps': { args: nothing, result: z.object({ apps: z.array(app).max(200) }) },
+  'signup.get': { args: nothing, result: signup },
+};
+export const CHANGES = {
+  'person.add': {
+    args: z.object({ email: emailSchema, given_name: typed, family_name: typed, roles: z.array(role).max(10) }),
+    result: z.object({ user_id: userId, email_sent: z.boolean(), roles_failed: z.array(shownRole).max(10) }),
+  },
+  'person.invite': { args: who, result: nothing },
+  'person.grant': { args: who.extend(role.shape), result: nothing },
+  'person.revoke': { args: who.extend(role.shape), result: nothing },
+  'person.remove': { args: who, result: nothing },
+  'signup.set': { args: z.object({ open: z.boolean() }), result: signup },
+};
+export type ReadOp = keyof typeof READS;
+export type ChangeOp = keyof typeof CHANGES;
+export type Args<Op extends ReadOp | ChangeOp> = z.infer<(typeof READS & typeof CHANGES)[Op]['args']>;
+export type Result<Op extends ReadOp | ChangeOp> = z.infer<(typeof READS & typeof CHANGES)[Op]['result']>;
+
+// What an agent carries to its server. A read has only the first three.
+export type Message = { op: string; id: string; args: object; expires_at?: number; actor?: string };
+
+const refusal = z.object({ ok: z.literal(false), code: z.string().regex(/^[a-z_]{1,40}$/) });
+export type Reply<T> = { ok: true; result: T } | { ok: false; code: string };
+
+// The reply in its expected form, or null.
+export function readReply<Op extends ReadOp | ChangeOp>(op: Op, reply: unknown): Reply<Result<Op>> | null {
+  const { result } = { ...READS, ...CHANGES }[op];
+  return (z.union([z.object({ ok: z.literal(true), result }), refusal]).safeParse(reply).data ?? null) as Reply<Result<Op>> | null;
+}

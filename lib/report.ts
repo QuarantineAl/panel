@@ -41,7 +41,8 @@ export const reportSchema = z.object({
   domain: text,
   core_version: text,
   org_commit: text,
-  access: z.enum(['view', 'manage']).catch('view'),
+  access: z.enum(['view', 'people', 'manage']).catch('view'),
+  operations: z.array(text).max(200).catch(['status']), // what this server can do for a panel
   host: z.object({ memory_total: size, memory_available: size, disk_total: size, disk_available: size }),
   components: z.array(component).max(200),
 });

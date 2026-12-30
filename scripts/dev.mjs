@@ -79,7 +79,7 @@ export async function startDev({ port = 4400 } = {}) {
       const report = demoServer(name, domain, off);
       const host = await startFakeHost(join(folder, 's'), 'ok', report);
       stops.push(() => host.close());
-      const code = await createJoinCode(getDb(), 'dev', new Date());
+      const code = await createJoinCode(getDb(), { id: 'dev', email: null }, new Date());
       const reply = await fetch(`http://127.0.0.1:${inner}/agent/v1/join`, { method: 'POST', body: JSON.stringify({ code, environment: name, domain }) });
       const address = `http://localhost:${inner}`;
       writeFileSync(join(folder, 'panels.json'), JSON.stringify([{ ...(await reply.json()), panel: address, url: address }]));

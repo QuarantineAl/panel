@@ -12,13 +12,13 @@ let db: Db;
 beforeEach(async () => { db = await testDb(); });
 
 async function join(who = DEV, when = NOW) {
-  return (await joinServer(db, { code: await createJoinCode(db, 'admin', when), ...who }, when))!;
+  return (await joinServer(db, { code: await createJoinCode(db, { id: 'admin', email: null }, when), ...who }, when))!;
 }
 const only = async (when: Date) => (await listServers(db, when))[0];
 
 describe('joining', () => {
   test('a code works once', async () => {
-    const code = await createJoinCode(db, 'admin', NOW);
+    const code = await createJoinCode(db, { id: 'admin', email: null }, NOW);
     expect(code).toMatch(/^[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){3}$/);
     const joined = await joinServer(db, { code, ...DEV }, at(1));
     expect(joined!.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -26,12 +26,12 @@ describe('joining', () => {
     expect(await listServers(db, at(2))).toHaveLength(1);
   });
   test('and only for 15 minutes', async () => {
-    const code = await createJoinCode(db, 'admin', NOW);
+    const code = await createJoinCode(db, { id: 'admin', email: null }, NOW);
     expect(await joinServer(db, { code, ...DEV }, at(15 * 60))).toBeNull();
     expect(await joinServer(db, { code, ...DEV }, at(15 * 60 - 1))).not.toBeNull();
   });
   test('two at the same moment: one gets in', async () => {
-    const code = await createJoinCode(db, 'admin', NOW);
+    const code = await createJoinCode(db, { id: 'admin', email: null }, NOW);
     const both = await Promise.all([joinServer(db, { code, ...DEV }, NOW), joinServer(db, { code, ...PROD }, NOW)]);
     expect(both.filter(Boolean)).toHaveLength(1);
     expect(await listServers(db, NOW)).toHaveLength(1);
@@ -44,7 +44,7 @@ describe('joining', () => {
     expect(await recordReport(db, second.token, report(), NOW)).toBe('ok');
   });
   test('neither code nor token is stored', async () => {
-    const code = await createJoinCode(db, 'admin', NOW);
+    const code = await createJoinCode(db, { id: 'admin', email: null }, NOW);
     const { token } = (await joinServer(db, { code, ...DEV }, NOW))!;
     await recordReport(db, token, report(), NOW);
     const dump = JSON.stringify(await Promise.all(['servers', 'join_codes', 'component_states', 'audit_log'].map((t) => db.query(`SELECT * FROM ${t}`))));
@@ -54,7 +54,7 @@ describe('joining', () => {
   });
   test('a removed server is refused and gone from the list; it can join again', async () => {
     const { id, token } = await join();
-    await revokeServer(db, id, 'admin', NOW);
+    await revokeServer(db, id, { id: 'admin', email: null }, NOW);
     expect(await recordReport(db, token, report(), NOW)).toBe('unauthorized');
     expect(await listServers(db, NOW)).toEqual([]);
     expect((await join()).id).toBe(id);
@@ -62,8 +62,8 @@ describe('joining', () => {
   });
   test('each step is in the audit log', async () => {
     const { id } = await join();
-    await revokeServer(db, id, 'admin', NOW);
-    await revokeServer(db, id, 'admin', NOW); // already gone: nothing happened
+    await revokeServer(db, id, { id: 'admin', email: null }, NOW);
+    await revokeServer(db, id, { id: 'admin', email: null }, NOW); // already gone: nothing happened
     expect(await db.query('SELECT actor, action, server_id FROM audit_log ORDER BY id')).toEqual([
       { actor: 'admin', action: 'join_code.create', server_id: null },
       { actor: 'admin', action: 'server.join', server_id: id },
