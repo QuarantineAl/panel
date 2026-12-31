@@ -19,9 +19,10 @@ test.each(['no-login', 'no-role'])('%s gets nothing', async (reason) => {
     (await import('../app/api/history/route.ts')).GET(new Request('http://panel/api/history')),
     (await import('../app/api/people/route.ts')).POST(asked),
     (await import('../app/api/settings/route.ts')).GET(new Request('http://panel/api/settings')),
+    (await import('../app/api/programs/route.ts')).GET(new Request('http://panel/api/programs')),
     (await import('../app/api/changes/[id]/route.ts')).GET(new Request('http://panel/x'), params),
   ]) expect((await answer).status).toBe(reason === 'no-login' ? 401 : 403);
-  for (const page of [await import('../app/page.tsx'), await import('../app/servers/page.tsx'), await import('../app/people/page.tsx'), await import('../app/history/page.tsx')]) {
+  for (const page of [await import('../app/page.tsx'), await import('../app/servers/page.tsx'), await import('../app/people/page.tsx'), await import('../app/programs/page.tsx'), await import('../app/history/page.tsx')]) {
     expect((await page.default()).props).toEqual({ reason });
   }
   const { newJoinCode, removeServer } = await import('../app/servers/actions.ts');

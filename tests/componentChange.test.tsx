@@ -18,7 +18,7 @@ const server = (one: NodeView, over: object = {}) => ({
 const steps = (...states: Step['state'][]): Step[] => states.map((state, i) => ({ name: (['allow', 'write', 'deploy', 'save'] as const)[i], state, startedAt: null }));
 const change = (over: Partial<ChangeView> = {}): ChangeView => ({
   id: 'x', app: 'n8n', action: 'on', version: '', askedAt: '2026-12-31T09:58:00Z', finishedAt: '2026-12-31T09:59:00Z', result: 'failed', failedStep: 'deploy',
-  steps: steps('done', 'done', 'failed'), url: 'https://github.example/runs/1', log: [], silent: false, undo: { action: 'off', version: '' }, ...over,
+  steps: steps('done', 'done', 'failed'), url: 'https://github.example/runs/1', log: [], silent: false, undo: { action: 'off', version: '' }, again: over.undo !== null && (over.result ?? 'failed') !== 'done', program: null, standing: null, ...over,
 });
 const refresh = vi.fn(async () => {});
 const show = (one = c(OFF), { on = {}, connected = true, newest = null as ChangeView | null, current = true } = {}) =>
@@ -216,4 +216,25 @@ test('the reason in a log', () => {
   expect(reason(['ERROR: first', 'ERROR: last', '##[error]Process completed with exit code 1.'])).toBe('last');
   expect(reason(['##[error]The runner was lost'])).toBe('The runner was lost');
   expect(reason(['hello'])).toBeNull();
+});
+
+test('an undo that was refused: says why, and the change before it can still be undone', async () => {
+  const standing = { id: 'w', action: 'on' as const, version: '', result: 'failed', failedStep: 'deploy' as const, undo: { action: 'off' as const, version: '' } };
+  const newest = change({ action: 'off', failedStep: 'allow', undo: null, steps: steps('failed'), log: ['ERROR: not now'], standing });
+  show(c(OFF), { newest });
+  expect(text()).toContain('not now');
+  expect(text()).toContain('The change before it is still in git, but not on dev.');
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  await press('Undo');
+  expect(actions.changeComponent).toHaveBeenCalledWith('one', expect.objectContaining({ action: 'off', app: 'n8n' }), undefined);
+  cleanup();
+  show(c(OFF), { newest, on: { changes: ['w'] } }); // a later deploy brought it
+  expect(text()).not.toContain('still in git');
+});
+
+test('a program that failed at the first step: its account may be there', () => {
+  const newest = change({ action: 'machine-add', failedStep: 'allow', undo: null, program: 'report-bot', steps: steps('failed') });
+  show(c(), { newest });
+  expect(text()).not.toContain('Nothing was changed');
+  expect(text()).toContain('Look under Programs');
 });

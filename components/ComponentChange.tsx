@@ -24,11 +24,14 @@ const DONE_MS = 10 * 60_000;
 const FAILED_MS = 24 * 3600_000;
 
 const isOn = ({ state }: NodeView) => state !== 'off' && state !== 'unexpected';
-const wasSaved = ({ undo, result }: ChangeView) => undo !== null && result !== 'done';
+const wasSaved = ({ again, action, failedStep }: ChangeView) => again && !(action === 'machine-add' && failedStep === 'write');
+
+// The one before, when this one never got to git and that one is still there.
+const stillInGit = ({ standing }: ChangeView, c: NodeView, has: string[]) => (standing && onlyInGit(standing, { ...c, on: isOn(c) }, has) ? standing : null);
 
 // Whether a change that ended is still worth showing.
 function matters(change: ChangeView, c: NodeView, now: number, has: string[]): boolean {
-  if (change.result === null) return true;
+  if (change.result === null || stillInGit(change, c, has)) return true;
   const age = now - Date.parse(change.finishedAt ?? change.askedAt);
   if (change.result === 'done') return age < DONE_MS;
   if (change.failedStep === 'stop') return c.state !== 'off';
@@ -72,7 +75,7 @@ export function blockedBy(server: ServerState, job: Job | null): { c: NodeView; 
   const c = job?.change && server.components.find(({ name }) => name === job.change!.app);
   if (!c) return null;
   const running = job.change!.result === null;
-  return running || onlyInGit(job.change!, { ...c, on: isOn(c) }, server.changes) ? { c, running } : null;
+  return running || onlyInGit(job.change!, { ...c, on: isOn(c) }, server.changes) || stillInGit(job.change!, c, server.changes) ? { c, running } : null;
 }
 
 // How to do it without the page.
@@ -118,7 +121,9 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change, fixe
   const open = (action: Action, wanted = '', about?: Data) => { setAsking(action); setVersion(wanted); setData(about); setHead(null); setProblem(null); };
   // Straight away where nothing has to be read first.
   const begin = (action: Action, wanted = '', about?: Data) => (typeFor(action) === null ? void start(action, wanted, undefined, about) : open(action, wanted, about));
-  const undo = change?.undo && <button className="btn" disabled={busy || !current} onClick={() => begin(change.undo!.action, change.undo!.version, change.undo!.data)}>Undo</button>;
+  const standing = change && stillInGit(change, c, server.changes);
+  const back = change?.undo ?? standing?.undo;
+  const undo = back && <button className="btn" disabled={busy || !current} onClick={() => begin(back.action, back.version, back.data)}>Undo</button>;
 
   const alert = problem && <p className="why" role="alert">{whyComponent(problem)}</p>;
   const blocked = blockedBy(server, job);
@@ -129,7 +134,7 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change, fixe
   }
   if (asking) {
     // After a failed deploy the server runs the old version, and git has the new one.
-    const same = asking === 'version' && version.trim() === c.version && !(change?.undo?.action === 'version' && change.undo.version === version.trim());
+    const same = asking === 'version' && version.trim() === c.version && !(back?.action === 'version' && back.version === version.trim());
     return (
       <div className="act">
         <Confirm type={typeFor(asking)} danger={asking === 'off'} busy={busy} focus={asking !== 'version'}
@@ -159,11 +164,13 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change, fixe
   return (
     <div className="act">
       {change && <Ended change={change} env={env} now={now} server={server} />}
-      {change && wasSaved(change) ? (
+      {change?.again ? (
         <div className="row">
           <button className="btn main" disabled={busy || !current} onClick={() => run(() => repeat(id))}>Try again</button>
           {undo}
         </div>
+      ) : standing ? (
+        <><p>The change before it is still in git, but not on {env}. Undo it first.</p><div className="row">{undo}</div></>
       ) : theirs ? (
         <p>{blocked!.running ? <>Another change is running on {env}: </> : <>Another change is in git, but not on {env}. The next deploy would bring it, so try it again or undo it first: </>}
           <button className="chip" onClick={() => onSelect(theirs.name)}>{theirs.title}</button></p>
@@ -179,7 +186,7 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change, fixe
           {c.lock !== 'bucket' && <button className="btn" disabled={busy || !current} onClick={() => open('off')}>Turn off…</button>}
         </div>
       )}
-      {undo && !wasSaved(change!) && <div className="row after">{undo}</div>}
+      {undo && !standing && !wasSaved(change!) && <div className="row after">{undo}</div>}
       {!fixed && !change && isOn(c) && c.lock === 'bucket' && <p className="after">It can&apos;t be turned off while an app keeps files in it.</p>}
       {alert}
     </div>
@@ -239,6 +246,7 @@ const DOING: Record<Action, [string, string, string]> = {
   version: ['Changing the version', 'Version changed', 'Version not changed'],
   set: ['Changing the settings', 'Settings changed', 'Settings not changed'],
   secret: ['Saving the secret', 'Secret saved', 'Secret not saved'],
+  'machine-add': ['Adding the program', 'Program added', 'Program not added'],
   'secret-undo': ['Putting the secret back', 'Secret put back', 'Secret not put back'],
 };
 export const doing = ({ action }: ChangeView) => DOING[action][0];
@@ -272,10 +280,10 @@ function Steps({ steps, env, now }: { steps: Step[]; env: string; now: number })
 }
 const OnGitHub = ({ url }: { url: string | null }) => url && <p><a href={url} target="_blank" rel="noreferrer">See it on GitHub</a></p>;
 
-function Progress({ change, env, now }: { change: ChangeView; env: string; now: number }) {
+export function Progress({ change, env, now }: { change: ChangeView; env: string; now: number }) {
   return (
     <>
-      <div role="status"><h3>{doing(change)}</h3></div>
+      <div role="status"><h3>{doing(change)}{change.program && ` ${change.program}`}</h3></div>
       {change.steps.length ? <Steps steps={change.steps} env={env} now={now} /> : <p>{change.silent ? '' : 'Starting it on GitHub…'}</p>}
       {change.silent && <p className="warn">GitHub doesn&apos;t answer right now. The change goes on without this page.</p>}
       <OnGitHub url={change.url} />
@@ -289,7 +297,7 @@ export function reason(log: string[]): string | null {
   return said.at(-1) ?? null;
 }
 
-function Ended({ change, env, now, server }: { change: ChangeView; env: string; now: number; server: ServerState }) {
+export function Ended({ change, env, now, server }: { change: ChangeView; env: string; now: number; server: ServerState }) {
   const { result, action, failedStep, log } = change;
   const time = change.finishedAt && <span className="mute"> {span(change.finishedAt, now)} ago</span>;
   if (result === 'done') {
@@ -308,10 +316,12 @@ function Ended({ change, env, now, server }: { change: ChangeView; env: string; 
       {said ? <p className="why" role="alert">{said}</p> : result !== 'failed' && <p className={result === 'replaced' ? '' : 'why'} role="alert">{whyComponent(result!)}</p>}
       <Steps steps={change.steps} env={env} now={now} />
       {failedStep === 'write' && wasSaved(change) && <p>It may be in git already. Undo it to be sure.</p>}
-      {failedStep === 'deploy' && result !== 'replaced' && <p>{env} runs what it ran before, but git has the change. Until you undo it or it works, the next deploy of {env} will try it again.</p>}
+      {failedStep === 'deploy' && result !== 'replaced' && <p>{env} runs what it ran before, but git has the change. Until {action === 'machine-add' ? '' : 'you undo it or '}it works, the next deploy of {env} will try it again.</p>}
       {failedStep === 'stop' && <p>It is off in git, and still runs on {env}. Try again repeats only that step.</p>}
       {failedStep === 'save' && <p>It works on {env}, but its new passwords are not in git yet. Try again repeats only that.</p>}
-      {(failedStep === 'allow' || failedStep === 'write') && !wasSaved(change) && <p>Nothing was changed.</p>}
+      {action === 'machine-add' && failedStep === 'write' && <p>The account is there, but its password is not saved. Try again, or remove it under Programs.</p>}
+      {action === 'machine-add' && failedStep === 'allow' && <p>Its account may be there already, without a saved password. Look under Programs, and remove it before you try again.</p>}
+      {(failedStep === 'allow' || failedStep === 'write') && !change.again && action !== 'machine-add' && <p>Nothing was changed.</p>}
       {log.length > 0 && <details><summary>Its log, up to the error</summary><pre tabIndex={0}>{log.join('\n')}</pre></details>}
       <OnGitHub url={change.url} />
     </div>

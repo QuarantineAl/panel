@@ -8,7 +8,7 @@ import { cancelRun, connection, findRun, GitHubError, readLog, readRun, repeatRu
 import { addEntry } from './history.ts';
 import { confirmAdmin, verifyAdmin, type Admin, type Refusal } from './identity.ts';
 import { ask } from './operations.ts';
-import type { Pending, Result } from './messages.ts';
+import { MACHINE_NAME, type Pending, type Result } from './messages.ts';
 import type { Asking } from './people.ts';
 import type { Component } from './report.ts';
 import { listServers, type ServerView } from './servers.ts';
@@ -31,6 +31,7 @@ const request = z.discriminatedUnion('action', [
   z.object({ ...common, action: z.literal('set'), version: z.literal(''), data: z.object({ values: valuesSchema }) }),
   z.object({ ...common, action: z.literal('secret'), version: z.literal(''), data: z.object({ key, sealed: z.string().max(60_000).regex(/^[A-Za-z0-9+/]+=*$/) }) }),
   z.object({ ...common, action: z.literal('secret-undo'), version: z.literal(''), data: z.object({ key, change: z.uuid() }) }),
+  z.object({ ...common, action: z.literal('machine-add'), version: z.literal(''), data: z.object({ name: z.string().regex(MACHINE_NAME), app: common.app, role: z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/) }) }),
 ]);
 export type ComponentRequest = { action: Action; app: string; version: string; expect: string; data?: Data };
 export type AskedComponent = { id: string } | { refused: Refusal | string };
@@ -71,7 +72,7 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
   if (!component || (switches(action) && lockOf(component, action))) return { refused: 'locked' };
   // A failed deploy puts the server back, but git still has the change. So
   // undoing it looks, from the server alone, like nothing to do.
-  const last = await newest(db, server.id);
+  const last = inGit(await recent(db, server.id));
   const undo = last && wasSaved(last) ? inverse(last) : null;
   const undoing = last?.app === app && undo?.action === action && undo.version === version && same(undo.data, data);
   if (last && (last.app !== app || !switches(last.action) || !switches(action)) && !undoing) {
@@ -85,6 +86,10 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
     const now = await settingsChange(server, component, data.values, undoing);
     if ('refused' in now) return now;
     ({ before, detail } = now);
+  } else if (action === 'machine-add') {
+    if (!server.report.operations.includes('machine.list')) return { refused: 'programs_too_old' };
+    if (data.role === 'panel:admin') return { refused: 'locked' };
+    detail = { app: component.title, program: data.name, role: data.role, ...(app === 'zitadel' && { elsewhere: true }) };
   } else if (action === 'secret' || action === 'secret-undo') {
     const now = await readSettings(server, app);
     if ('refused' in now) return now;
@@ -187,6 +192,10 @@ export type ChangeView = {
   id: string; app: string; action: Action; version: string; askedAt: string; finishedAt: string | null;
   result: string | null; failedStep: StepName | null; steps: Step[]; url: string | null; log: string[]; silent: boolean;
   undo: { action: Action; version: string; data?: Data } | null;
+  again: boolean; // the step that failed can be repeated
+  program: string | null; // the machine user that is added
+  // The one that is in git since before, when this one never got there.
+  standing: Pick<ChangeView, 'id' | 'action' | 'version' | 'result' | 'failedStep' | 'undo'> | null;
 };
 
 // "change / deploy / deploy" is a job of our step "deploy".
@@ -284,10 +293,15 @@ async function look(db: Db, row: Row): Promise<void> {
   return seen.reading;
 }
 
-const newest = async (db: Db, serverId: string): Promise<Row | undefined> =>
-  (await db.query<Row>('SELECT * FROM component_changes WHERE server_id = $1 ORDER BY asked_at DESC LIMIT 1', [serverId]))[0];
+const recent = (db: Db, serverId: string): Promise<Row[]> =>
+  db.query<Row>('SELECT * FROM component_changes WHERE server_id = $1 ORDER BY asked_at DESC LIMIT 50', [serverId]);
+const newest = async (db: Db, serverId: string): Promise<Row | undefined> => (await recent(db, serverId))[0];
+// The last one that got as far as git, or may have. One that was refused
+// before doesn't take the place of a failed one there.
+const inGit = (rows: Row[]) => rows.find((row) => row.result === null || row.result === 'done' || row.result === 'unconfirmed' || wasSaved(row));
 
 const inverse = (row: Row): ChangeView['undo'] =>
+  row.action === 'machine-add' ? null : // it is removed on its own page
   row.action === 'set' ? { action: 'set', version: '', data: row.before as Data } :
   !switches(row.action) ? { action: 'secret-undo', version: '', data: { key: (row.data as { key: string }).key, change: row.id } } :
   !row.was_on ? { action: 'off', version: '' } : row.action === 'off' ? { action: 'on', version: row.was_version } : { action: 'version', version: row.was_version };
@@ -297,18 +311,25 @@ const inverse = (row: Row): ChangeView['undo'] =>
 const wasSaved = ({ result, failed_step }: Row) =>
   result !== null && (failed_step === 'deploy' || failed_step === 'stop' || failed_step === 'save' || (failed_step === 'write' && result === 'cancelled'));
 
+// A machine user is made before "write". Its password waits on GitHub.
+const canRepeat = (row: Row) => wasSaved(row) || (row.action === 'machine-add' && row.failed_step === 'write');
+
 // The newest change of a server, or null. Waits for GitHub only so long: then
 // it says what is known, and the next question has the rest.
 export async function newestChange(db: Db, serverId: string, wait = 4_000): Promise<ChangeView | null> {
   let row = await newest(db, serverId);
   if (!row) return null;
   await Promise.race([look(db, row), new Promise((resolve) => setTimeout(resolve, wait))]);
-  row = (await newest(db, serverId))!;
+  const rows = await recent(db, serverId);
+  row = rows[0];
+  const before = inGit(rows);
   const { steps, url, log, silent } = seenOf(row.id);
   return {
     id: row.id, app: row.app, action: row.action, version: row.version, askedAt: row.asked_at.toISOString(), finishedAt: row.finished_at?.toISOString() ?? null,
     result: row.result, failedStep: row.failed_step, steps, url, silent, log: row.result && row.result !== 'done' ? log : [],
     undo: wasSaved(row) || (row.result === 'done' && !switches(row.action)) ? inverse(row) : null,
+    again: row.result !== 'done' && canRepeat(row), program: row.action === 'machine-add' ? (row.data as { name: string }).name : null,
+    standing: before && before !== row && wasSaved(before) ? { id: before.id, action: before.action, version: before.version, result: before.result, failedStep: before.failed_step, undo: inverse(before) } : null,
   };
 }
 
@@ -339,7 +360,7 @@ export async function repeatChange(db: Db, asking: Asking, serverId: unknown): P
   const who = await allowed(db, asking, serverId);
   if ('refused' in who) return who;
   const row = await newest(db, who.server.id);
-  if (!row?.run_id || !wasSaved(row)) return { refused: 'changed' };
+  if (!row?.run_id || !canRepeat(row)) return { refused: 'changed' };
   try { await repeatRun(db, row.run_id); } catch (error) { return { refused: error instanceof GitHubError ? error.code : 'github_down' }; }
   await db.query('UPDATE component_changes SET result = NULL, failed_step = NULL, finished_at = NULL, attempt = attempt + 1, asked_at = $2 WHERE id = $1', [row.id, new Date()]);
   await addEntry(db.query, { at: new Date(), actor: who.admin, action: 'component.again', serverId: who.server.id, detail: { app: row.app } });

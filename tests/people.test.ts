@@ -71,6 +71,19 @@ test('removing someone needs their email', async () => {
   expect(await ask(id, 'person.remove', ANA, ' ANA@example.com ')).toHaveProperty('id');
 });
 
+test('programs: only at "manage", removed only by name, and in the history', async () => {
+  const bot = { user_id: '21', name: 'report-bot' };
+  const grant = { ...bot, app: 'n8n', role: 'n8n:access' };
+  expect(await ask(await server('low'), 'machine.grant', grant)).toEqual({ refused: 'not_allowed' });
+  const id = await server('dev', { access: 'manage' });
+  expect(await ask(id, 'machine.remove', bot)).toEqual({ refused: 'typed' });
+  expect(await ask(id, 'machine.remove', bot, 'other-bot')).toEqual({ refused: 'typed' });
+  expect(await ask(id, 'machine.remove', bot, 'report-bot')).toHaveProperty('id');
+  expect((await listHistory(db, { limit: 1 }))[0]).toMatchObject({ action: 'machine.remove', target: 'report-bot' });
+  expect(await ask(id, 'machine.grant', grant)).toHaveProperty('id');
+  for (const wrong of [{ ...grant, name: 'a b' }, { ...grant, user_id: 'x' }, bot]) expect(await ask(id, 'machine.grant', wrong)).toEqual({ refused: 'bad_request' });
+});
+
 test('opening sign-up on prod needs its name; elsewhere, and closing, does not', async () => {
   const [dev, prod] = [await server('dev'), await server('prod')];
   expect(await ask(prod, 'signup.set', { open: true })).toEqual({ refused: 'typed' });

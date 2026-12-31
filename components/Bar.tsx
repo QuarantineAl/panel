@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { glide, MOVE, morph } from './motion.ts';
 
-const PAGES = [['map', 'Map', '/'], ['people', 'People', '/people'], ['history', 'History', '/history'], ['servers', 'Servers', '/servers']] as const;
+const PAGES = [['map', 'Map', '/'], ['people', 'People', '/people'], ['programs', 'Programs', '/programs'], ['history', 'History', '/history'], ['servers', 'Servers', '/servers']] as const;
 type BarProps = { org: string; logo: string | null; here: (typeof PAGES)[number][0]; server?: string; children?: ReactNode };
 
 export function Bar({ org, logo, here, server, children }: BarProps) {

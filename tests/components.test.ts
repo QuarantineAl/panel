@@ -339,6 +339,23 @@ test('undo after a failed deploy: the server went back by itself, and git must t
   expect(await change(id, { action: 'off' })).toEqual({ refused: 'changed' }); // only once
 });
 
+test('an undo that the server refuses: the failed change is not forgotten', async () => {
+  const id = await server('dev', SETS);
+  await answering(id, [setting('MAX', { value: '150' })]);
+  github.world.fail = 'deploy';
+  const failed = await set(id, { MAX: '300' }) as { id: string };
+  await settled(id);
+  github.world.fail = 'allow';
+  expect(await set(id, { MAX: '150' })).toHaveProperty('id');
+  const view = await settled(id);
+  expect(view).toMatchObject({ failedStep: 'allow', undo: null, again: false, standing: { id: failed.id, action: 'set', failedStep: 'deploy', undo: { data: { values: { MAX: '150' } } } } });
+  github.world.fail = null;
+  expect(await change(id)).toEqual({ refused: 'unfinished' });
+  expect(await set(id, { MAX: '150' })).toHaveProperty('id');
+  expect(await settled(id)).toMatchObject({ result: 'done', standing: null });
+  expect(await change(id)).toHaveProperty('id');
+});
+
 test('GitHub does not answer: the page does not wait for it', async () => {
   const id = await server();
   await change(id);
@@ -452,4 +469,42 @@ test('a secret that failed is in git: only putting it back may start', async () 
   expect(await secret(id)).toEqual({ refused: 'unfinished' });
   github.world.fail = null;
   expect(await secret(id, { key: 'MAIL_PASSWORD', change: asked.id }, { action: 'secret-undo' })).toHaveProperty('id');
+});
+
+const MACHINES = { operations: [...OPS, 'machine.list'], components: [...COMPONENTS, component([container()], { name: 'zitadel', title: 'Zitadel', lock: 'always', always_on: true })] };
+const BOT = { name: 'report-bot', app: 'shop', role: 'shop:read' };
+const machine = (id: string, over: object = {}, app = 'kuma', typed?: string, expect = '') => change(id, { action: 'machine-add', app, expect, data: { ...BOT, ...over } }, typed);
+
+test('a program: what is sent, the history, and nothing to undo', async () => {
+  const id = await server('dev', MACHINES);
+  expect(await machine(id)).toHaveProperty('id');
+  expect(started()[0].inputs).toMatchObject({ action: 'machine-add', app: 'kuma', version: '', data: JSON.stringify(BOT) });
+  expect(await settled(id)).toMatchObject({ result: 'done', undo: null, again: false, program: 'report-bot' });
+  expect((await listHistory(db, { limit: 1 }))[0]).toMatchObject({ action: 'component.machine-add', result: 'done', detail: { app: 'Kuma', program: 'report-bot', role: 'shop:read' } });
+  expect(await machine(id, { name: 'other' }, 'zitadel')).toHaveProperty('id');
+  await settled(id);
+  expect((await listHistory(db, { limit: 1 }))[0].detail).toMatchObject({ program: 'other', elsewhere: true });
+});
+
+test('programs that are refused before anything starts', async () => {
+  const id = await server('dev', MACHINES);
+  for (const wrong of [{ name: 'Report' }, { name: '-a' }, { name: 'a'.repeat(64) }, { role: 'a b' }, { app: '$(id)' }]) expect(await machine(id, wrong)).toEqual({ refused: 'bad_version' });
+  expect(await machine(id, { app: 'panel', role: 'panel:admin' })).toEqual({ refused: 'locked' });
+  expect(await machine(id, {}, 'nothere')).toEqual({ refused: 'locked' });
+  expect(await machine(await server('old'))).toEqual({ refused: 'programs_too_old' });
+  const prod = await server('prod', MACHINES);
+  expect(await machine(prod, {}, 'kuma', undefined, 'a'.repeat(40))).toEqual({ refused: 'typed' });
+  expect(started()).toEqual([]);
+  expect(await machine(prod, {}, 'kuma', 'prod', 'a'.repeat(40))).toHaveProperty('id');
+});
+
+test.each([['allow', false], ['write', true], ['deploy', true]])('a program that failed at "%s": can be repeated %s', async (step, again) => {
+  const id = await server('dev', MACHINES);
+  github.world.fail = step;
+  await machine(id);
+  expect(await settled(id)).toMatchObject({ failedStep: step, undo: null, again });
+  github.world.fail = null;
+  expect(await repeatChange(db, asking(), id)).toEqual(again ? {} : { refused: 'changed' });
+  if (again) expect(await settled(id)).toMatchObject({ result: 'done' });
+  expect(await change(id)).toHaveProperty('id'); // it stops nobody
 });

@@ -32,7 +32,7 @@ export function misfit({ type, min, max, options }: Pick<Setting, 'type' | 'min'
     return max && now > read(max)! ? `The highest is ${max}.` : null;
   };
   switch (type) {
-    case 'number': return /^(-?[1-9][0-9]{0,11}|0)(\.[0-9]{1,6})?$/.test(value) ? range(Number(value), Number) : 'This must be a number.';
+    case 'number': return /^(-?[1-9][0-9]{0,11}|0)$/.test(value) ? range(Number(value), Number) : 'This must be a whole number.';
     case 'size': {
       const size = megabytes(value);
       return size === null ? 'Write a size like 512MB or 2GB.' : range(size, megabytes);

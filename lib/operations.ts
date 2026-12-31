@@ -60,10 +60,10 @@ export async function startChange<Op extends ChangeOp>(db: Db, serverId: string,
   return id;
 }
 
-// For the history: never someone's name.
+// For the history: never a person's name. A program's is all it has.
 export function describe(args: object): { target: string | null; detail: object } {
-  const { email, app, role, roles, open } = args as { email?: string; app?: string; role?: string; roles?: object[]; open?: boolean };
-  return { target: email ?? null, detail: { app, role, open, roles: roles?.length ? roles : undefined } };
+  const { email, name, app, role, roles, open } = args as { email?: string; name?: string; app?: string; role?: string; roles?: object[]; open?: boolean };
+  return { target: email ?? name ?? null, detail: { app, role, open, roles: roles?.length ? roles : undefined } };
 }
 
 // What the server's agent should do now, or null after 25 s. The first one is

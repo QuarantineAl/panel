@@ -146,7 +146,7 @@ aside{min-width:0}.below{display:none}
 .facts dt{color:var(--mute)}.facts dd{overflow-wrap:anywhere}
 .facts a{color:var(--accent);text-underline-offset:3px}
 .chip{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:3px 9px;margin:0 4px 4px 0;font-size:13px}
-.cont{display:flex;align-items:center;gap:8px;font:13px/22px var(--mono)}
+.cont{display:flex;align-items:center;gap:8px;font:13px/22px var(--mono)} .cont .mute{white-space:nowrap}
 .act{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}
 .act h3,.sec h3{font-size:15px;font-weight:600;margin-bottom:4px}
 .act p{color:var(--mute);margin-bottom:14px}

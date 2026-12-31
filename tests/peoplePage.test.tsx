@@ -307,17 +307,21 @@ test('the history in words', async () => {
   ];
   const get = vi.fn(async (_url: string) => Response.json([entry({ id: '0', target: 'old@example.com' })]));
   vi.stubGlobal('fetch', get);
-  render(<History servers={[{ id: 'one', environment: 'dev', domain: 'a' }]} initial={entries} pageSize={5} now={NOW.toISOString()} org="Example" logo={null} />);
+  entries.push(entry({ id: '0a', action: 'component.machine-add', target: null, detail: { app: 'Kuma', program: 'report-bot', role: 'n8n:access' } }),
+    entry({ id: '0b', action: 'machine.remove', target: 'report-bot', result: 'locked' }));
+  render(<History servers={[{ id: 'one', environment: 'dev', domain: 'a' }]} initial={entries} pageSize={7} now={NOW.toISOString()} org="Example" logo={null} />);
   const lines = screen.getAllByRole('listitem').map((e) => e.textContent!);
   expect(lines[0]).toBe('Removed ana@example.comalice@example.com on dev2 min ago30 Dec 2026, 11:58 UTC');
   expect(lines[1]).toContain('Give ana@example.com n8n:access in n8nNot done');
   expect(lines[2]).toContain("Open sign-upCan't tell whether it worked");
   expect(lines[3]).toContain('Remove ana@example.comWaiting for the server');
   expect(lines[4]).toContain('something.newSomeone');
+  expect(lines[5]).toContain('Added the program report-bot with n8n:access, used by Kuma');
+  expect(lines[6]).toMatch(/Remove the program report-botNot done.*The platform uses this account/);
   fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
   await pass(10);
-  expect(get.mock.calls[0][0]).toBe('/api/history?before=1');
-  expect(screen.getAllByRole('listitem')).toHaveLength(6);
+  expect(get.mock.calls[0][0]).toBe('/api/history?before=0b');
+  expect(screen.getAllByRole('listitem')).toHaveLength(8);
   expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'dev' }));
   await pass(10);

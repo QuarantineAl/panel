@@ -34,7 +34,7 @@ export async function requestChange(db: Db, asking: Asking, serverId: unknown, o
     return { refused: confirmed };
   }
   if (!server.report.operations.includes(change)) return { refused: 'too_old' };
-  if (server.report.access === 'view') return { refused: 'not_allowed' };
+  if (server.report.access === 'view' || (change.startsWith('machine.') && server.report.access !== 'manage')) return { refused: 'not_allowed' };
   const needed = mustType(change, parsed.data, server.environment);
   if (needed !== null && !(typeof typed === 'string' && same(typed, needed))) return { refused: 'typed' };
   return { id: await startChange(db, server.id, change, parsed.data as never, confirmed) };

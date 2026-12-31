@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+- New page Programs: accounts for programs that call an app by themselves. Add one, give and take its roles, and remove it. Its password goes straight into the encrypted secrets of the app that uses it; no page shows it.
+- Fixed: when an undo was refused, the page forgot the failed change it was for. It still offers Undo now, and other changes still wait for it.
+- Settings that are numbers take only whole numbers.
+- Fixed: the word "finished" beside a container broke into pieces on a narrow panel.
+- Needs platform 1.37.0, and the level `manage`.
+
 ## 0.7.0
 
 - Secrets: give an app a new password or key from the map. Your browser encrypts it for the one server that can open it; the panel, its database and GitHub never see it, and no page shows a saved value. It can be undone.

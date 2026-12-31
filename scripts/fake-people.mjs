@@ -6,7 +6,7 @@ const APPS = [
   { app: 'panel', title: 'Panel', open: false, note: '', roles: [{ key: 'panel:admin', title: 'Administrator' }] },
   { app: 'vpn', title: 'VPN', open: false, note: 'Taking the role away does not remove devices already set up. Do that in the VPN\'s own page.', roles: [{ key: 'vpn:access', title: 'Connect' }] },
 ];
-export const OPERATIONS = ['status', 'deploy.pending', 'settings.get', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set'];
+export const OPERATIONS = ['status', 'deploy.pending', 'settings.get', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set', 'machine.list', 'machine.grant', 'machine.revoke', 'machine.remove'];
 
 const PENDING = {
   base: '1'.repeat(40), head: '2'.repeat(40), more: false,
@@ -28,6 +28,11 @@ const demoSettings = () => ({
   signoz: [setting('traefik_logs', 'Keep a line for every web request', 'switch', { default: 'false', help: 'Who opened which address, and when.' })],
   billing: [setting('BILLING_FOOTER', 'Line at the end of each invoice', 'text', { help: 'For example your bank details.' })],
 });
+const demoMachines = () => [
+  { user_id: '901', name: 'invoice-export', locked: false, saved: true, roles: [{ app: 'billing', role: 'billing:access' }] },
+  { user_id: '902', name: 'old-import', locked: false, saved: false, roles: [] },
+  { user_id: '903', name: 'quarantine-provisioner', locked: true, saved: false, roles: [] },
+];
 export function demoPeople() {
   let id = 0;
   const person = (name, email, over = {}) => ({
@@ -45,7 +50,7 @@ export function demoPeople() {
     person('Farid Haddad', 'farid@client.example', { team: false }),
     person('Greta Olsen', 'greta@client.example', { team: false, roles: [role('billing', 'access')] }),
   ];
-  return { people, apps: structuredClone(APPS), signup: { open: true, switchable: true }, mail: true, delay: 0, pending: PENDING, settings: demoSettings(), secrets: demoSecrets(), recipient: '', notLoaded: false, done: new Map(), asked: [], nextId: () => String(++id) };
+  return { people, apps: structuredClone(APPS), signup: { open: true, switchable: true }, mail: true, delay: 0, pending: PENDING, settings: demoSettings(), secrets: demoSecrets(), recipient: '', notLoaded: false, machines: demoMachines(), done: new Map(), asked: [], nextId: () => String(++id) };
 }
 
 const ok = (result = {}) => ({ ok: true, result });
@@ -61,6 +66,7 @@ export async function answerPeople(world, access, request) {
   }
   if (op === 'people.apps') return ok({ apps: world.apps });
   if (op === 'signup.get') return ok(world.signup);
+  if (op === 'machine.list') return ok({ machines: world.machines, users: ['billing', 'portal'] });
   if (op === 'settings.get') return ok({ settings: world.settings[args.app] ?? [], secrets: (world.secrets[args.app] ?? []).map(({ value, ...one }) => ({ ...one, set: value !== '' })), recipient: world.recipient, problem: world.notLoaded ? 'not_loaded' : '' });
   if (op === 'deploy.pending') return world.pending ? ok(world.pending) : no('internal');
   if (access === 'view') return no('not_allowed');
@@ -81,6 +87,16 @@ function change(world, op, args) {
     return ok(world.signup);
   }
   const known = ({ app, role }) => world.apps.some((a) => a.app === app && a.roles.some((r) => r.key === role));
+  if (op.startsWith('machine.')) {
+    const machine = world.machines.find((m) => m.user_id === args.user_id && m.name === args.name);
+    if (!machine) return no('changed');
+    if (machine.locked) return no('locked');
+    if (op === 'machine.remove') { world.machines = world.machines.filter((m) => m !== machine); return ok(); }
+    if (!known(args)) return no('unknown_role');
+    machine.roles = machine.roles.filter((r) => r.role !== args.role);
+    if (op === 'machine.grant') machine.roles.push({ app: args.app, role: args.role });
+    return ok();
+  }
   if (op === 'person.add') {
     if (args.roles.some(({ role }) => role === 'panel:admin')) return no('panel_admin');
     if (world.people.some((p) => p.email === args.email)) return no('exists');
