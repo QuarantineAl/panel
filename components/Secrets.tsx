@@ -54,8 +54,9 @@ function NewValue({ server, c, read, refresh, secret, onClose }: Props & { secre
     setBusy(true);
     setProblem(null);
     let refused: string | null = null;
+    const sealed = await seal(read.recipient, { app: c.name, key: secret.key, environment: env }, value, Date.now() + read.skew).catch(() => null);
+    if (!sealed) { setBusy(false); setProblem('not_encrypted'); return; }
     try {
-      const sealed = await seal(read.recipient, { app: c.name, key: secret.key, environment: env }, value, Date.now() + read.skew);
       const asked = await changeComponent(server.id, { action: 'secret', app: c.name, version: '', expect: prod ? head ?? '' : '', data: { key: secret.key, sealed } }, typed);
       if ('refused' in asked) refused = asked.refused;
     } catch { refused = 'unconfirmed'; }

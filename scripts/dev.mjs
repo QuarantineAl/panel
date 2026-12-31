@@ -12,7 +12,8 @@ import { createJoinCode } from '../lib/servers.ts';
 import { container, demoServer, SERVICES } from './demo.mjs';
 import { startFakeGitHub } from './fake-github.mjs';
 import { startFakeHost } from './fake-host.mjs';
-import { demoPeople, open } from './fake-people.mjs';
+import { open, RECIPIENT } from './fake-age.mjs';
+import { demoPeople } from './fake-people.mjs';
 import { ACCESS_TOKEN, CLIENT_ID, PROJECT_ID, startFakeLogin } from './fake-login.mjs';
 
 const root = new URL('..', import.meta.url).pathname;
@@ -83,7 +84,7 @@ export async function startDev({ port = 4400 } = {}) {
     for (const [name, domain, off, access] of [['prod', 'qualisoft.example', ['booking', 'notify', 'listmonk', 'searxng', 'portainer'], 'view'], ['dev', 'dev.qualisoft.example', ['vpn', 'portainer'], 'manage']]) {
       const folder = mkdtempSync(join(tmpdir(), 'panel-'));
       const report = demoServer(name, domain, off, access);
-      const world = demoPeople();
+      const world = Object.assign(demoPeople(), { recipient: RECIPIENT });
       const host = await startFakeHost(join(folder, 's'), 'ok', report, world);
       stops.push(() => host.close());
       const code = await createJoinCode(db, { id: 'dev', email: null }, new Date());
