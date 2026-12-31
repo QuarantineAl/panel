@@ -12,7 +12,7 @@ import type { Pending } from './messages.ts';
 import type { Asking } from './people.ts';
 import type { Component } from './report.ts';
 import { listServers, type ServerView } from './servers.ts';
-import { mustTypeForComponent, onlyInGit, usedBy } from './confirm.ts';
+import { mustTypeForComponent, onlyInGit, SWITCHES, usedBy } from './confirm.ts';
 
 const START_MS = 120_000; // until GitHub must know our run
 const RUNNER_MS = 15 * 60_000; // how long the server's check may wait
@@ -45,9 +45,13 @@ async function allowed(db: Db, asking: Asking, serverId: unknown): Promise<{ adm
   return { admin, server: server as never };
 }
 
-export function lockOf({ lock }: Pick<Component, 'lock'>, action: ComponentRequest['action']): string | null {
-  return lock === '' || (lock === 'bucket' && action !== 'off') ? null : lock;
+export function lockOf({ name, lock }: Pick<Component, 'name' | 'lock'>, action: ComponentRequest['action']): string | null {
+  if (action === 'version' && SWITCHES.includes(name)) return 'platform';
+  return lock === '' || (lock === 'bucket' && action !== 'off') || (lock === 'install' && action === 'off') ? null : lock;
 }
+
+// Off in git, and nobody stopped it.
+const leftRunning = (c: Component) => SWITCHES.includes(c.name) && !c.wanted && (c.interface_up === true || c.containers.some(({ state }) => state === 'running'));
 
 export async function requestComponent(db: Db, asking: Asking, serverId: unknown, asked: unknown, typed: unknown): Promise<AskedComponent> {
   const parsed = request.safeParse(asked);
@@ -65,9 +69,9 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
   if (last && last.app !== app) {
     // Its deploy would bring the failed one along, and fail like it.
     const other = server.report.components.find(({ name }) => name === last.app);
-    if (other && onlyInGit({ ...last, failedStep: last.failed_step, undo }, { ...other, on: other.wanted })) return { refused: 'unfinished' };
+    if (other && onlyInGit({ ...last, failedStep: last.failed_step, undo }, { ...other, on: other.wanted }, server.report.changes)) return { refused: 'unfinished' };
   }
-  if (component.wanted === (action === 'on') && !(last?.app === app && undo?.action === action && undo.version === version)) return { refused: 'changed' };
+  if (component.wanted === (action === 'on') && !(action === 'off' && leftRunning(component)) && !(last?.app === app && undo?.action === action && undo.version === version)) return { refused: 'changed' };
   const needed = mustTypeForComponent(action, app, server.environment, usedBy(app, server.report.components).length > 0);
   if (needed !== null && !(typeof typed === 'string' && typed.trim().toLowerCase() === needed)) return { refused: 'typed' };
   // On prod, someone has seen the list of what comes along.
@@ -109,7 +113,7 @@ async function finish(db: Db, id: string, result: string, step: string | null) {
 
 // --- following it ------------------------------------------------------------------
 
-export const STEPS = ['allow', 'write', 'deploy', 'save'] as const;
+export const STEPS = ['allow', 'write', 'deploy', 'stop', 'save'] as const;
 export type StepName = (typeof STEPS)[number];
 export type Step = { name: StepName; state: 'waiting' | 'queued' | 'running' | 'done' | 'failed'; startedAt: string | null };
 type Row = {
@@ -123,7 +127,7 @@ export type ChangeView = {
 };
 
 // "change / deploy / deploy" is a job of our step "deploy".
-function stepsOf(jobs: Job[]): { steps: Step[]; jobOf: Map<StepName, Job> } {
+function stepsOf(jobs: Job[], { action, app }: Pick<Row, 'action' | 'app'>): { steps: Step[]; jobOf: Map<StepName, Job> } {
   const jobOf = new Map<StepName, Job>();
   for (const job of jobs) {
     const name = STEPS.find((step) => job.name.split(' / ')[1] === step);
@@ -132,6 +136,7 @@ function stepsOf(jobs: Job[]): { steps: Step[]; jobOf: Map<StepName, Job> } {
   const steps = STEPS.flatMap((name): Step[] => {
     const job = jobOf.get(name);
     if (name === 'save' && (!job || job.conclusion === 'skipped')) return []; // nothing to save
+    if (name === 'stop' && !(action === 'off' && SWITCHES.includes(app))) return [];
     const state = !job || job.conclusion === 'skipped' ? 'waiting'
       : job.status === 'completed' ? (job.conclusion === 'success' ? 'done' : 'failed')
       : job.status === 'in_progress' ? 'running' : 'queued';
@@ -188,7 +193,7 @@ async function look(db: Db, row: Row): Promise<void> {
       }
       const now = await readRun(db, run);
       if (now.run.run_attempt < row.attempt) return; // repeated a moment ago
-      const { steps, jobOf } = stepsOf(now.jobs);
+      const { steps, jobOf } = stepsOf(now.jobs, row);
       Object.assign(seen, { steps, url: now.run.html_url, silent: false });
       const failed = [...jobOf].find(([, job]) => job.conclusion !== null && !['success', 'skipped'].includes(job.conclusion));
       if (failed?.[1].conclusion === 'failure') seen.log = excerpt(await readLog(db, failed[1].id).catch(() => []));
@@ -225,7 +230,7 @@ const inverse = (row: Row): ChangeView['undo'] =>
 // Until "write" worked nothing changed, so there is nothing to undo. When it
 // was cancelled in the middle, nobody knows.
 const wasSaved = ({ result, failed_step }: Row) =>
-  result !== null && (failed_step === 'deploy' || failed_step === 'save' || (failed_step === 'write' && result === 'cancelled'));
+  result !== null && (failed_step === 'deploy' || failed_step === 'stop' || failed_step === 'save' || (failed_step === 'write' && result === 'cancelled'));
 
 // The newest change of a server, or null. Waits for GitHub only so long: then
 // it says what is known, and the next question has the rest.

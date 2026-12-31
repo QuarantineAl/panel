@@ -97,6 +97,7 @@ export async function startDev({ port = 4400 } = {}) {
     github.world.onDone = ({ inputs, conclusion }) => {
       if (conclusion !== 'success') return;
       const one = servers[inputs.environment].component(inputs.app);
+      servers[inputs.environment].report.changes.push(inputs.change_id);
       if (inputs.action === 'off') Object.assign(one, { wanted: false, services: [], containers: [] });
       else Object.assign(one, { wanted: true, version: inputs.version, services: SERVICES[one.name], containers: SERVICES[one.name].map((s) => container(s)) });
     };

@@ -3,7 +3,7 @@ import { Check, Circle, LoaderCircle, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { changeComponent, repeat, stop } from '../app/components/actions.ts';
 import type { ChangeView, ComponentRequest, Step } from '../lib/components.ts';
-import { mustTypeForComponent, onlyInGit, usedBy } from '../lib/confirm.ts';
+import { mustTypeForComponent, onlyInGit, SWITCHES, usedBy } from '../lib/confirm.ts';
 import type { Pending } from '../lib/messages.ts';
 import type { NodeView, ServerState } from '../lib/view.ts';
 import { Confirm } from './Confirm.tsx';
@@ -28,11 +28,12 @@ const isOn = ({ state }: NodeView) => state !== 'off' && state !== 'unexpected';
 const wasSaved = ({ undo }: ChangeView) => undo !== null;
 
 // Whether a change that ended is still worth showing.
-function matters(change: ChangeView, c: NodeView, now: number): boolean {
+function matters(change: ChangeView, c: NodeView, now: number, has: string[]): boolean {
   if (change.result === null) return true;
   const age = now - Date.parse(change.finishedAt ?? change.askedAt);
   if (change.result === 'done') return age < DONE_MS;
-  if (change.undo && change.failedStep !== 'save') return onlyInGit(change, { ...c, on: isOn(c) });
+  if (change.failedStep === 'stop') return c.state !== 'off';
+  if (change.undo && change.failedStep !== 'save') return onlyInGit(change, { ...c, on: isOn(c) }, has);
   return age < FAILED_MS;
 }
 
@@ -40,14 +41,17 @@ function matters(change: ChangeView, c: NodeView, now: number): boolean {
 export function ComponentChange(props: Props) {
   const { server, c, now, job } = props;
   if (c.always_on) return <div className="act"><h3>Always on</h3><p>The platform can&apos;t run without it.</p></div>;
-  if (Object.hasOwn(PLATFORM, c.name)) return <div className="act"><h3>To change it</h3><p>{PLATFORM[c.name]}</p></div>;
+  if (Object.hasOwn(PLATFORM, c.name) && (c.lock === 'platform' || !server.operations.includes(COMPONENTS))) return <div className="act"><h3>To change it</h3><p>{PLATFORM[c.name]}</p></div>;
   if (!server.operations.includes(COMPONENTS)) return <OnALaptop c={c} />;
   if (c.lock === 'own') {
     return <div className="act"><h3>One of your own apps</h3><p>Its own deploys add it and set its version, so a change made here would not last. Change it in that app&apos;s repository.</p></div>;
   }
-  if (c.lock !== '' && c.lock !== 'bucket') return <OnALaptop c={c}>The panel depends on it, so it can&apos;t be changed from here.</OnALaptop>;
+  if (c.lock === 'install' && c.state === 'off') {
+    return <div className="act"><h3>To turn it on</h3><p>It has to be set up once, on the server as root. Then you can switch it here.</p><Command text="quarantine vpn install" /></div>;
+  }
+  if (!['', 'bucket', 'install'].includes(c.lock)) return <OnALaptop c={c}>The panel depends on it, so it can&apos;t be changed from here.</OnALaptop>;
   if (!job) return null;
-  const change = job.change && job.change.app === c.name && matters(job.change, c, now) ? job.change : null;
+  const change = job.change && job.change.app === c.name && matters(job.change, c, now, server.changes) ? job.change : null;
   if (!change && !job.connected) return <OnALaptop c={c}>To do it here, <a href="/servers#github">connect GitHub</a>.</OnALaptop>;
   if (!change && server.access !== 'manage') return <OnALaptop c={c}>To do it here, on the server as root: <code>quarantine panel access manage</code></OnALaptop>;
   return <Buttons key={`${c.name} ${change?.id}`} {...props} job={job} change={change} />;
@@ -99,7 +103,7 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change }: Om
   const alert = problem && <p className="why" role="alert">{whyComponent(problem)}</p>;
   const theirs = job.change && job.change.app !== c.name ? server.components.find(({ name }) => name === job.change!.app) : undefined;
   const running = theirs && job.change!.result === null;
-  const unfinished = theirs && !running && onlyInGit(job.change!, { ...theirs, on: isOn(theirs) });
+  const unfinished = theirs && !running && onlyInGit(job.change!, { ...theirs, on: isOn(theirs) }, server.changes);
   if (change && change.result === null) {
     return <div className="act"><Progress change={change} env={env} now={now} />{alert}
       {change.steps[0]?.state === 'queued' && <button className="btn" disabled={busy} onClick={() => run(() => stop(id))}>Stop it</button>}</div>;
@@ -113,10 +117,10 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change }: Om
           waiting={busy || same || (prod && !head) || !VERSION.test(version.trim())}
           action={asking === 'on' ? `Turn on on ${env}` : asking === 'off' ? `Turn off on ${env}` : 'Change the version'}
           onConfirm={(typed) => start(asking, version.trim(), typed)} onCancel={() => { setAsking(null); setProblem(null); }}>
-          {asking === 'on' && <><h3>Turn on {c.title}</h3><StartNote c={c} /></>}
+          {asking === 'on' && <><h3>Turn on {c.title}</h3><StartNote c={c} server={server} /></>}
           {asking === 'off' && (
             <><h3>Turn off {c.title}</h3>
-              <p>People can&apos;t open it any more. Its data, roles and secrets stay, and turning it on again finds them.</p>
+              <p>{Object.hasOwn(OFF, c.name) ? OFF[c.name] : 'People can\'t open it any more. Its data, roles and secrets stay, and turning it on again finds them.'}</p>
               {users.length > 0 && <p className="warn">{users.map(({ title }) => title).join(', ')} {users.length > 1 ? 'use' : 'uses'} it and will stop working right.</p>}</>
           )}
           {asking === 'version' && (
@@ -144,7 +148,11 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change }: Om
         <p>{running ? <>Another change is running on {env}: </> : <>Another change is in git, but not on {env}. The next deploy would bring it, so try it again or undo it first: </>}
           <button className="chip" onClick={() => onSelect(theirs!.name)}>{theirs!.title}</button></p>
       ) : !isOn(c) ? (
-        <><StartNote c={c} /><button className="btn main" disabled={busy || !current} aria-busy={busy} onClick={() => begin('on')}>{busy ? 'Starting…' : prod ? 'Turn on…' : 'Turn on'}</button></>
+        <><StartNote c={c} server={server} />
+          <div className="row">
+            <button className="btn main" disabled={busy || !current} aria-busy={busy} onClick={() => begin('on')}>{busy ? 'Starting…' : prod ? 'Turn on…' : 'Turn on'}</button>
+            {c.state === 'unexpected' && SWITCHES.includes(c.name) && <button className="btn" disabled={busy || !current} onClick={() => begin('off')}>{typeFor('off') === null ? 'Stop it' : 'Stop it…'}</button>}
+          </div></>
       ) : (
         <div className="row">
           {c.default_version && <button className="btn" disabled={busy || !current} onClick={() => open('version', c.version)}>Change version…</button>}
@@ -157,7 +165,22 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change }: Om
   );
 }
 
-const StartNote = ({ c }: { c: NodeView }) => c.start_note && <p className="warn">{c.start_note}</p>;
+const OFF: Record<string, string> = {
+  signoz: 'No logs and traces are kept while it is off, and its alerts are silent. What it has stays, and turning it on again finds it.',
+  vpn: 'Nobody gets in through it any more, you included if you use it now. Everyone\'s profile stays, and works again once it is on.',
+};
+
+const LITTLE = 2e9; // SigNoz needs 1.2 GB, and the rest must still fit
+function StartNote({ c, server }: { c: NodeView; server: ServerState }) {
+  if (c.name !== 'signoz') return c.start_note && <p className="warn">{c.start_note}</p>;
+  const free = server.host?.memory_available ?? LITTLE;
+  return (
+    <>
+      <p>It needs about 1.2 GB of memory.</p>
+      {free < LITTLE && <p className="warn">{server.environment} has only {(free / 1e9).toFixed(1)} GB free. Other apps may get slow or stop.</p>}
+    </>
+  );
+}
 
 // Only read, never guessed: without the list nothing can start.
 function WhatComesAlong({ server, env, onHead }: { server: string; env: string; onHead(head: string): void }) {
@@ -203,6 +226,7 @@ function stepWords({ name, state }: Step, env: string): string {
     allow: [`Ask ${env}`, `Asking ${env}`, `${env} agrees`, `${env} did not agree`],
     write: ['Save in git', 'Saving in git', 'Saved in git', 'Not saved in git'],
     deploy: ['Deploy', 'Deploying', 'Deployed', 'The deploy failed'],
+    stop: ['Stop it', 'Stopping it', 'Stopped', 'Not stopped'],
     save: ['Save new secrets', 'Saving new secrets', 'New secrets saved', 'New secrets not saved'],
   }[name][at];
 }
@@ -248,18 +272,19 @@ function Ended({ change, env, now, server }: { change: ChangeView; env: string; 
     return (
       <div className="ended">
         <div role="status"><h3>{DOING[action][1]}</h3></div>{time && <p>{time}</p>}
-        {action === 'on' && <p>If it asks for a sign-in, nobody may open it before you say so. <a href={`/people?server=${server.environment}`}>Choose who</a></p>}
+        {action === 'on' && !SWITCHES.includes(change.app) && <p>If it asks for a sign-in, nobody may open it before you say so. <a href={`/people?server=${server.environment}`}>Choose who</a></p>}
       </div>
     );
   }
   const said = result === 'failed' ? reason(log) : null;
   return (
     <div className="ended">
-      <h3>{failedStep === 'save' ? DOING[action][1] : result === 'replaced' ? 'Not deployed yet' : DOING[action][2]}{time}</h3>
+      <h3>{failedStep === 'save' ? DOING[action][1] : failedStep === 'stop' ? 'Not stopped' : result === 'replaced' ? 'Not deployed yet' : DOING[action][2]}{time}</h3>
       {said ? <p className="why" role="alert">{said}</p> : result !== 'failed' && <p className={result === 'replaced' ? '' : 'why'} role="alert">{whyComponent(result!)}</p>}
       <Steps steps={change.steps} env={env} now={now} />
       {failedStep === 'write' && wasSaved(change) && <p>It may be in git already. Undo it to be sure.</p>}
       {failedStep === 'deploy' && result !== 'replaced' && <p>{env} runs what it ran before, but git has the change. Until you undo it or it works, the next deploy of {env} will try it again.</p>}
+      {failedStep === 'stop' && <p>It is off in git, and still runs on {env}. Try again repeats only that step.</p>}
       {failedStep === 'save' && <p>It works on {env}, but its new passwords are not in git yet. Try again repeats only that.</p>}
       {(failedStep === 'allow' || failedStep === 'write') && !wasSaved(change) && <p>Nothing was changed.</p>}
       {log.length > 0 && <details><summary>Its log, up to the error</summary><pre tabIndex={0}>{log.join('\n')}</pre></details>}
