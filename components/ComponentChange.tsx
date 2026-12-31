@@ -3,7 +3,7 @@ import { Check, Circle, LoaderCircle, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { changeComponent, repeat, stop } from '../app/components/actions.ts';
 import type { ChangeView, ComponentRequest, Step } from '../lib/components.ts';
-import { mustTypeForComponent, onlyInGit, SWITCHES, usedBy } from '../lib/confirm.ts';
+import { mustTypeForComponent, onlyInGit, SWITCHES, usedBy, type Action, type Data } from '../lib/confirm.ts';
 import type { Pending } from '../lib/messages.ts';
 import type { NodeView, ServerState } from '../lib/view.ts';
 import { Confirm } from './Confirm.tsx';
@@ -12,7 +12,6 @@ import { span } from './time.ts';
 import { COMPONENTS, type Job } from './useComponentChange.ts';
 import { whyComponent } from './why.tsx';
 
-type Action = ComponentRequest['action'];
 type Props = { server: ServerState; current: boolean; now: number; c: NodeView; job: Job | null; refresh(): Promise<void>; onSelect(name: string): void };
 
 const PLATFORM: Record<string, ReactNode> = {
@@ -25,7 +24,7 @@ const DONE_MS = 10 * 60_000;
 const FAILED_MS = 24 * 3600_000;
 
 const isOn = ({ state }: NodeView) => state !== 'off' && state !== 'unexpected';
-const wasSaved = ({ undo }: ChangeView) => undo !== null;
+const wasSaved = ({ undo, result }: ChangeView) => undo !== null && result !== 'done';
 
 // Whether a change that ended is still worth showing.
 function matters(change: ChangeView, c: NodeView, now: number, has: string[]): boolean {
@@ -40,6 +39,20 @@ function matters(change: ChangeView, c: NodeView, now: number, has: string[]): b
 // Turning one component on or off, its version, and how that goes.
 export function ComponentChange(props: Props) {
   const { server, c, now, job } = props;
+  const change = job?.change && job.change.app === c.name && matters(job.change, c, now, server.changes) ? job.change : null;
+  const fixed = whyFixed(props);
+  if (!job || !change) {
+    if (fixed) return fixed;
+    if (!job) return null;
+    if (!job.connected) return <OnALaptop c={c}>To do it here, <a href="/servers#github">connect GitHub</a>.</OnALaptop>;
+    if (server.access !== 'manage') return <OnALaptop c={c}>To do it here, on the server as root: <code>quarantine panel access manage</code></OnALaptop>;
+  }
+  return <Buttons key={`${c.name} ${change?.id}`} {...props} job={job} change={change} fixed={fixed} />;
+}
+
+// What is said in place of the buttons of a component that can't be switched
+// here. Its settings may still be changed.
+function whyFixed({ server, c }: Props): ReactNode {
   if (c.always_on) return <div className="act"><h3>Always on</h3><p>The platform can&apos;t run without it.</p></div>;
   if (Object.hasOwn(PLATFORM, c.name) && (c.lock === 'platform' || !server.operations.includes(COMPONENTS))) return <div className="act"><h3>To change it</h3><p>{PLATFORM[c.name]}</p></div>;
   if (!server.operations.includes(COMPONENTS)) return <OnALaptop c={c} />;
@@ -50,11 +63,16 @@ export function ComponentChange(props: Props) {
     return <div className="act"><h3>To turn it on</h3><p>It has to be set up once, on the server as root. Then you can switch it here.</p><Command text="quarantine vpn install" /></div>;
   }
   if (!['', 'bucket', 'install'].includes(c.lock)) return <OnALaptop c={c}>The panel depends on it, so it can&apos;t be changed from here.</OnALaptop>;
-  if (!job) return null;
-  const change = job.change && job.change.app === c.name && matters(job.change, c, now, server.changes) ? job.change : null;
-  if (!change && !job.connected) return <OnALaptop c={c}>To do it here, <a href="/servers#github">connect GitHub</a>.</OnALaptop>;
-  if (!change && server.access !== 'manage') return <OnALaptop c={c}>To do it here, on the server as root: <code>quarantine panel access manage</code></OnALaptop>;
-  return <Buttons key={`${c.name} ${change?.id}`} {...props} job={job} change={change} />;
+  return null;
+}
+
+// The change that keeps others from starting on this server, if any: it still
+// runs, or it failed and the next deploy would bring it along.
+export function blockedBy(server: ServerState, job: Job | null): { c: NodeView; running: boolean } | null {
+  const c = job?.change && server.components.find(({ name }) => name === job.change!.app);
+  if (!c) return null;
+  const running = job.change!.result === null;
+  return running || onlyInGit(job.change!, { ...c, on: isOn(c) }, server.changes) ? { c, running } : null;
 }
 
 // How to do it without the page.
@@ -71,9 +89,10 @@ function OnALaptop({ c, children }: { c: NodeView; children?: ReactNode }) {
   );
 }
 
-function Buttons({ server, current, now, c, job, refresh, onSelect, change }: Omit<Props, 'job'> & { job: Job; change: ChangeView | null }) {
+function Buttons({ server, current, now, c, job, refresh, onSelect, change, fixed }: Omit<Props, 'job'> & { job: Job; change: ChangeView | null; fixed: ReactNode }) {
   const [asking, setAsking] = useState<Action | null>(null);
   const [version, setVersion] = useState('');
+  const [data, setData] = useState<Data | undefined>(); // of what is undone
   const [head, setHead] = useState<string | null>(null); // the list someone saw
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -92,18 +111,18 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change }: Om
     await refresh();
     setBusy(false);
   }
-  const start = (action: Action, wanted: string, typed?: string) => run(async () => {
-    const asked = await changeComponent(id, { action, app: c.name, version: wanted, expect: prod ? head ?? '' : '' }, typed);
+  const start = (action: Action, wanted: string, typed?: string, about = data) => run(async () => {
+    const asked = await changeComponent(id, { action, app: c.name, version: wanted, expect: prod ? head ?? '' : '', ...(about && { data: about }) }, typed);
     return 'refused' in asked ? asked : {};
   });
-  const open = (action: Action, wanted = '') => { setAsking(action); setVersion(wanted); setHead(null); setProblem(null); };
+  const open = (action: Action, wanted = '', about?: Data) => { setAsking(action); setVersion(wanted); setData(about); setHead(null); setProblem(null); };
   // Straight away where nothing has to be read first.
-  const begin = (action: Action, wanted = '') => (typeFor(action) === null ? void start(action, wanted) : open(action, wanted));
+  const begin = (action: Action, wanted = '', about?: Data) => (typeFor(action) === null ? void start(action, wanted, undefined, about) : open(action, wanted, about));
+  const undo = change?.undo && <button className="btn" disabled={busy || !current} onClick={() => begin(change.undo!.action, change.undo!.version, change.undo!.data)}>Undo</button>;
 
   const alert = problem && <p className="why" role="alert">{whyComponent(problem)}</p>;
-  const theirs = job.change && job.change.app !== c.name ? server.components.find(({ name }) => name === job.change!.app) : undefined;
-  const running = theirs && job.change!.result === null;
-  const unfinished = theirs && !running && onlyInGit(job.change!, { ...theirs, on: isOn(theirs) }, server.changes);
+  const blocked = blockedBy(server, job);
+  const theirs = blocked && blocked.c.name !== c.name ? blocked.c : undefined;
   if (change && change.result === null) {
     return <div className="act"><Progress change={change} env={env} now={now} />{alert}
       {change.steps[0]?.state === 'queued' && <button className="btn" disabled={busy} onClick={() => run(() => stop(id))}>Stop it</button>}</div>;
@@ -115,8 +134,9 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change }: Om
       <div className="act">
         <Confirm type={typeFor(asking)} danger={asking === 'off'} busy={busy} focus={asking !== 'version'}
           waiting={busy || same || (prod && !head) || !VERSION.test(version.trim())}
-          action={asking === 'on' ? `Turn on on ${env}` : asking === 'off' ? `Turn off on ${env}` : 'Change the version'}
+          action={asking === 'on' ? `Turn on on ${env}` : asking === 'off' ? `Turn off on ${env}` : asking === 'set' ? 'Undo' : 'Change the version'}
           onConfirm={(typed) => start(asking, version.trim(), typed)} onCancel={() => { setAsking(null); setProblem(null); }}>
+          {asking === 'set' && <h3>Put the old settings of {c.title} back</h3>}
           {asking === 'on' && <><h3>Turn on {c.title}</h3><StartNote c={c} server={server} /></>}
           {asking === 'off' && (
             <><h3>Turn off {c.title}</h3>
@@ -142,12 +162,12 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change }: Om
       {change && wasSaved(change) ? (
         <div className="row">
           <button className="btn main" disabled={busy || !current} onClick={() => run(() => repeat(id))}>Try again</button>
-          <button className="btn" disabled={busy || !current} onClick={() => begin(change.undo!.action, change.undo!.version)}>Undo</button>
+          {undo}
         </div>
-      ) : running || unfinished ? (
-        <p>{running ? <>Another change is running on {env}: </> : <>Another change is in git, but not on {env}. The next deploy would bring it, so try it again or undo it first: </>}
-          <button className="chip" onClick={() => onSelect(theirs!.name)}>{theirs!.title}</button></p>
-      ) : !isOn(c) ? (
+      ) : theirs ? (
+        <p>{blocked!.running ? <>Another change is running on {env}: </> : <>Another change is in git, but not on {env}. The next deploy would bring it, so try it again or undo it first: </>}
+          <button className="chip" onClick={() => onSelect(theirs.name)}>{theirs.title}</button></p>
+      ) : fixed ? null : !isOn(c) ? (
         <><StartNote c={c} server={server} />
           <div className="row">
             <button className="btn main" disabled={busy || !current} aria-busy={busy} onClick={() => begin('on')}>{busy ? 'Starting…' : prod ? 'Turn on…' : 'Turn on'}</button>
@@ -159,7 +179,8 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change }: Om
           {c.lock !== 'bucket' && <button className="btn" disabled={busy || !current} onClick={() => open('off')}>Turn off…</button>}
         </div>
       )}
-      {!change && isOn(c) && c.lock === 'bucket' && <p className="after">It can&apos;t be turned off while an app keeps files in it.</p>}
+      {undo && !wasSaved(change!) && <div className="row after">{undo}</div>}
+      {!fixed && !change && isOn(c) && c.lock === 'bucket' && <p className="after">It can&apos;t be turned off while an app keeps files in it.</p>}
       {alert}
     </div>
   );
@@ -183,7 +204,7 @@ function StartNote({ c, server }: { c: NodeView; server: ServerState }) {
 }
 
 // Only read, never guessed: without the list nothing can start.
-function WhatComesAlong({ server, env, onHead }: { server: string; env: string; onHead(head: string): void }) {
+export function WhatComesAlong({ server, env, onHead }: { server: string; env: string; onHead(head: string): void }) {
   const [list, setList] = useState<Pending | { refused: string } | null>(null);
   const tell = useRef(onHead);
   useEffect(() => {
@@ -216,6 +237,7 @@ const DOING: Record<Action, [string, string, string]> = {
   on: ['Turning on', 'Turned on', 'Not turned on'],
   off: ['Turning off', 'Turned off', 'Not turned off'],
   version: ['Changing the version', 'Version changed', 'Version not changed'],
+  set: ['Changing the settings', 'Settings changed', 'Settings not changed'],
 };
 export const doing = ({ action }: ChangeView) => DOING[action][0];
 

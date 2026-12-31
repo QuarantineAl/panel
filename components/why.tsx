@@ -40,6 +40,8 @@ const WHY_COMPONENT: Record<string, string> = {
   changed: 'This was changed in the meantime, so nothing was done. Look at it again.',
   locked: 'This can\'t be changed from the panel.',
   bad_version: 'That is not a version.',
+  bad_value: 'The server doesn\'t take this value.',
+  settings_too_old: 'This server needs platform 1.35.0 or newer to show its settings.',
   failed: 'It failed. The log on GitHub says why.',
   cancelled: 'It was stopped.',
   no_runner: 'The server\'s runner did not pick it up within 15 minutes, so it was dropped. Nothing was changed.',

@@ -2,6 +2,10 @@
 // for it, and the panel checks it.
 import type { ChangeOp } from './messages.ts';
 import type { Component } from './report.ts';
+import type { Values } from './componentSettings.ts';
+
+export type Action = 'on' | 'off' | 'version' | 'set';
+export type Data = { values: Values };
 
 export function mustType(op: ChangeOp, args: { email?: string; open?: boolean }, environment: string): string | null {
   if (op === 'person.remove') return args.email ?? '';
@@ -15,7 +19,7 @@ export const SWITCHES = ['signoz', 'vpn'];
 
 // On prod its name, because a deploy brings everything that is merged. And an
 // app's own name before the apps that use it lose it, or people the VPN.
-export function mustTypeForComponent(action: 'on' | 'off' | 'version', app: string, environment: string, used: boolean): string | null {
+export function mustTypeForComponent(action: Action, app: string, environment: string, used: boolean): string | null {
   if (environment === 'prod') return environment;
   return action === 'off' && (used || app === 'vpn') ? app : null;
 }
@@ -26,10 +30,12 @@ export const usedBy = <C extends Pick<Component, 'name' | 'needs'> & ({ wanted: 
 // the next deploy brings it, whatever that one is for. `has`: the changes
 // this server says it has.
 export function onlyInGit(
-  { id, action, version, failedStep, undo }: { id: string; action: 'on' | 'off' | 'version'; version: string; failedStep: string | null; undo: unknown },
+  { id, action, version, result, failedStep, undo }: { id: string; action: Action; version: string; result: string | null; failedStep: string | null; undo: unknown },
   c: { on: boolean } & Pick<Component, 'version' | 'default_version'>,
   has: string[],
 ): boolean {
+  if (result === 'done' || undo === null || failedStep === 'save' || failedStep === 'stop' || has.includes(id)) return false;
+  if (action === 'set') return true;
   const arrived = c.on === (action !== 'off') && (action === 'off' || c.version === version || (version === '' && c.version === c.default_version));
-  return undo !== null && failedStep !== 'save' && failedStep !== 'stop' && !arrived && !has.includes(id);
+  return !arrived;
 }

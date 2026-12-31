@@ -272,7 +272,7 @@ nav a[aria-current] { color: var(--ink); background: var(--soft); }
 @media (prefers-reduced-motion: reduce) { .steps [data-s=running] .i { animation: none; } }
 .act p.why { color: var(--danger); font-weight: 500; }
 .act p.warn { color: var(--warning); font-weight: 500; }
-.act p.after { margin: 14px 0 0; }
+.act p.after { margin: 14px 0 0; } .row.after { margin-top: 10px; }
 .act a, .add a:not(.btn) { color: var(--accent); text-underline-offset: 3px; }
 .ended { margin-bottom: 14px; }
 .ended h3 .mute { font-weight: 400; }
@@ -282,3 +282,12 @@ nav a[aria-current] { color: var(--ink); background: var(--soft); }
 .along code { color: var(--mute); }
 .add form.row { align-items: end; } .add form .field { margin-top: 4px; }
 .add .sub + .row, .add .row + .sub { margin-top: 14px; }
+
+/* Settings of a component: read, then as a form. */
+.set { display: grid; gap: 10px; margin: 8px 0 16px; }
+.set div { display: flex; justify-content: space-between; gap: 16px; }
+.set dt { color: var(--mute); }
+.set dd { text-align: right; overflow-wrap: anywhere; }
+.setting { margin: 14px 0 16px; }
+.setting label { display: block; margin-bottom: 6px; font-weight: 500; }
+.act .setting p { margin: 6px 0 0; font-size: 13px; }

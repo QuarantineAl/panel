@@ -12,20 +12,24 @@ import type { Pending } from './messages.ts';
 import type { Asking } from './people.ts';
 import type { Component } from './report.ts';
 import { listServers, type ServerView } from './servers.ts';
-import { mustTypeForComponent, onlyInGit, SWITCHES, usedBy } from './confirm.ts';
+import { mustTypeForComponent, onlyInGit, SWITCHES, usedBy, type Action, type Data } from './confirm.ts';
+import { misfit, shown, valuesSchema, type Setting } from './componentSettings.ts';
 
 const START_MS = 120_000; // until GitHub must know our run
 const RUNNER_MS = 15 * 60_000; // how long the server's check may wait
 const LOST_MS = 3 * 3600_000;
 const AGAIN_MS = 3_000; // GitHub is asked at most this often
 
-const request = z.object({
-  action: z.enum(['on', 'off', 'version']),
+const common = {
   app: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/),
   version: z.string().regex(/^([A-Za-z0-9_][A-Za-z0-9._-]{0,127})?$/),
   expect: z.string().regex(/^([0-9a-f]{40})?$/),
-});
-export type ComponentRequest = z.infer<typeof request>;
+};
+const request = z.discriminatedUnion('action', [
+  z.object({ ...common, action: z.enum(['on', 'off', 'version']), data: z.undefined().optional() }),
+  z.object({ ...common, action: z.literal('set'), version: z.literal(''), data: z.object({ values: valuesSchema }) }),
+]);
+export type ComponentRequest = { action: Action; app: string; version: string; expect: string; data?: Data };
 export type AskedComponent = { id: string } | { refused: Refusal | string };
 
 const byId = async (db: Db, id: string): Promise<ServerView | undefined> => (await listServers(db, new Date())).find((one) => one.id === id);
@@ -45,7 +49,7 @@ async function allowed(db: Db, asking: Asking, serverId: unknown): Promise<{ adm
   return { admin, server: server as never };
 }
 
-export function lockOf({ name, lock }: Pick<Component, 'name' | 'lock'>, action: ComponentRequest['action']): string | null {
+export function lockOf({ name, lock }: Pick<Component, 'name' | 'lock'>, action: Action): string | null {
   if (action === 'version' && SWITCHES.includes(name)) return 'platform';
   return lock === '' || (lock === 'bucket' && action !== 'off') || (lock === 'install' && action === 'off') ? null : lock;
 }
@@ -59,19 +63,26 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
   const who = await allowed(db, asking, serverId);
   if ('refused' in who) return who;
   const { admin, server } = who;
-  const { action, app, version, expect } = parsed.data;
+  const { action, app, version, expect, data } = parsed.data;
   const component = server.report.components.find(({ name }) => name === app);
-  if (!component || lockOf(component, action)) return { refused: 'locked' };
+  if (!component || (action !== 'set' && lockOf(component, action))) return { refused: 'locked' };
   // A failed deploy puts the server back, but git still has the change. So
   // undoing it looks, from the server alone, like nothing to do.
   const last = await newest(db, server.id);
   const undo = last && wasSaved(last) ? inverse(last) : null;
-  if (last && last.app !== app) {
+  const undoing = last?.app === app && undo?.action === action && undo.version === version && same(undo.data, data);
+  if (last && (last.app !== app || last.action === 'set' || action === 'set') && !undoing) {
     // Its deploy would bring the failed one along, and fail like it.
     const other = server.report.components.find(({ name }) => name === last.app);
     if (other && onlyInGit({ ...last, failedStep: last.failed_step, undo }, { ...other, on: other.wanted }, server.report.changes)) return { refused: 'unfinished' };
   }
-  if (component.wanted === (action === 'on') && !(action === 'off' && leftRunning(component)) && !(last?.app === app && undo?.action === action && undo.version === version)) return { refused: 'changed' };
+  let detail: object = { app: component.title, version };
+  let before = {};
+  if (action === 'set') {
+    const now = await settingsChange(server, component, data.values, undoing);
+    if ('refused' in now) return now;
+    ({ before, detail } = now);
+  } else if (component.wanted === (action === 'on') && !(action === 'off' && leftRunning(component)) && !undoing) return { refused: 'changed' };
   const needed = mustTypeForComponent(action, app, server.environment, usedBy(app, server.report.components).length > 0);
   if (needed !== null && !(typeof typed === 'string' && typed.trim().toLowerCase() === needed)) return { refused: 'typed' };
   // On prod, someone has seen the list of what comes along.
@@ -81,16 +92,17 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
   const at = new Date();
   const started = await db.transaction(async (query) => {
     const [row] = await query(
-      `INSERT INTO component_changes (id, server_id, app, action, version, was_on, was_version, asked_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `INSERT INTO component_changes (id, server_id, app, action, version, was_on, was_version, asked_at, data, before) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (server_id) WHERE result IS NULL DO NOTHING RETURNING id`,
-      [id, server.id, app, action, version, component.wanted, component.version, at]);
-    if (row) await addEntry(query, { at, actor: admin, action: `component.${action}`, serverId: server.id, operationId: id, detail: { app: component.title, version } });
+      [id, server.id, app, action, version, component.wanted, component.version, at, data ?? {}, before]);
+    if (row) await addEntry(query, { at, actor: admin, action: `component.${action}`, serverId: server.id, operationId: id, detail });
     return Boolean(row);
   });
   if (!started) return { refused: 'busy' };
   try {
     const run = await startWorkflow(db, {
       environment: server.environment, action, app, version, expect, asked_at: String(Math.floor(at.getTime() / 1000)), change_id: id,
+      ...(data && { data: JSON.stringify(data) }), // an older change.yml doesn't know it
     });
     await db.query('UPDATE component_changes SET run_id = $2 WHERE id = $1', [id, run]);
   } catch (error) {
@@ -105,6 +117,37 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
   return { id };
 }
 
+const same = (a: Data | undefined, b: Data | undefined) => {
+  const sorted = (one: Data | undefined) => JSON.stringify(Object.entries(one?.values ?? {}).sort(([x], [y]) => (x < y ? -1 : 1)));
+  return sorted(a) === sorted(b);
+};
+
+// What the server has now, to undo it, and the words for the history.
+async function settingsChange(server: ServerView, component: Component, values: Data['values'], undoing: boolean): Promise<{ before: Data; detail: object } | { refused: string }> {
+  const now = await readSettings(server, component.name);
+  if ('refused' in now) return now;
+  const of = new Map(now.settings.map((one): [string, Setting] => [one.key, one]));
+  const before: Data = { values: {} };
+  const settings = [];
+  for (const [key, value] of Object.entries(values)) {
+    const setting = of.get(key);
+    if (!setting) return { refused: 'locked' };
+    if (value !== null && misfit(setting, value) && !undoing) return { refused: 'bad_value' };
+    before.values[key] = setting.value;
+    settings.push({ title: setting.title, from: shown(setting, setting.value), to: shown(setting, value) });
+  }
+  if (!undoing && Object.entries(values).every(([key, value]) => before.values[key] === value)) return { refused: 'changed' };
+  return { before, detail: { app: component.title, settings } };
+}
+
+async function readSettings(server: ServerView | undefined, app: string): Promise<{ settings: Setting[] } | { refused: string }> {
+  if (!server?.reachable) return { refused: 'not_reachable' };
+  if (!server.report?.operations.includes('settings.get')) return { refused: 'settings_too_old' };
+  const now = await ask(server.id, 'settings.get', { app });
+  return now.ok ? now.result : { refused: now.code };
+}
+export const settingsOf = async (db: Db, serverId: string, app: string) => readSettings(await byId(db, serverId), app);
+
 async function finish(db: Db, id: string, result: string, step: string | null) {
   const at = new Date();
   await db.query('UPDATE component_changes SET result = $2, failed_step = $3, finished_at = $4 WHERE id = $1', [id, result, step, at]);
@@ -117,13 +160,13 @@ export const STEPS = ['allow', 'write', 'deploy', 'stop', 'save'] as const;
 export type StepName = (typeof STEPS)[number];
 export type Step = { name: StepName; state: 'waiting' | 'queued' | 'running' | 'done' | 'failed'; startedAt: string | null };
 type Row = {
-  id: string; server_id: string; app: string; action: ComponentRequest['action']; version: string; was_on: boolean; was_version: string;
+  id: string; server_id: string; app: string; action: Action; data: object; before: object; version: string; was_on: boolean; was_version: string;
   asked_at: Date; run_id: string | null; attempt: number; result: string | null; failed_step: StepName | null; finished_at: Date | null;
 };
 export type ChangeView = {
-  id: string; app: string; action: ComponentRequest['action']; version: string; askedAt: string; finishedAt: string | null;
+  id: string; app: string; action: Action; version: string; askedAt: string; finishedAt: string | null;
   result: string | null; failedStep: StepName | null; steps: Step[]; url: string | null; log: string[]; silent: boolean;
-  undo: { action: ComponentRequest['action']; version: string } | null;
+  undo: { action: Action; version: string; data?: Data } | null;
 };
 
 // "change / deploy / deploy" is a job of our step "deploy".
@@ -225,6 +268,7 @@ const newest = async (db: Db, serverId: string): Promise<Row | undefined> =>
   (await db.query<Row>('SELECT * FROM component_changes WHERE server_id = $1 ORDER BY asked_at DESC LIMIT 1', [serverId]))[0];
 
 const inverse = (row: Row): ChangeView['undo'] =>
+  row.action === 'set' ? { action: 'set', version: '', data: row.before as Data } :
   !row.was_on ? { action: 'off', version: '' } : row.action === 'off' ? { action: 'on', version: row.was_version } : { action: 'version', version: row.was_version };
 
 // Until "write" worked nothing changed, so there is nothing to undo. When it
@@ -243,7 +287,7 @@ export async function newestChange(db: Db, serverId: string, wait = 4_000): Prom
   return {
     id: row.id, app: row.app, action: row.action, version: row.version, askedAt: row.asked_at.toISOString(), finishedAt: row.finished_at?.toISOString() ?? null,
     result: row.result, failedStep: row.failed_step, steps, url, silent, log: row.result && row.result !== 'done' ? log : [],
-    undo: wasSaved(row) ? inverse(row) : null,
+    undo: wasSaved(row) || (row.result === 'done' && row.action === 'set') ? inverse(row) : null,
   };
 }
 

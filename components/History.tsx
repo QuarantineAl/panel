@@ -25,6 +25,7 @@ function words({ action, target, server, detail }: HistoryEntry): [string, strin
     'component.on': [`Turned on ${detail.app}`, `Turn on ${detail.app}`],
     'component.off': [`Turned off ${detail.app}`, `Turn off ${detail.app}`],
     'component.version': [`Changed ${detail.app} to ${version}`, `Change ${detail.app} to ${version}`],
+    'component.set': [`Changed the settings of ${detail.app}`, `Change the settings of ${detail.app}`],
     'component.again': [`Tried ${detail.app} again`, `Try ${detail.app} again`],
     'github.create': ['Created the app on GitHub', 'Create the app on GitHub'],
     'github.connect': [`Connected GitHub to ${detail.app}`, `Connect GitHub to ${detail.app}`],
@@ -83,7 +84,7 @@ export function History({ servers, initial, pageSize, now, org, logo, wanted }: 
           <ol className="history">
             {entries.map((entry) => {
               const [done, tried] = words(entry);
-              const { result } = entry;
+              const { result, detail } = entry;
               return (
                 <li key={entry.id}>
                   <div className="grow">
@@ -92,6 +93,7 @@ export function History({ servers, initial, pageSize, now, org, logo, wanted }: 
                       : result === 'replaced' ? <span className="pill">Left to a newer deploy</span>
                       : result === 'unconfirmed' ? <span className="pill unexpected">Can&apos;t tell whether it worked</span>
                       : result !== 'done' && <span className="pill attention">Not done</span>}
+                    {detail.settings?.map(({ title, from, to }) => <small key={title}>{title}: {from} → {to}</small>)}
                     {result && result !== 'done' && result !== 'unconfirmed' && <small>{entry.action.startsWith('component.') ? whyComponent(result) : why(result, entry.target ?? undefined)}</small>}
                     <small>{entry.actor ?? 'Someone'}{entry.server && ` on ${entry.server}`}</small>
                   </div>

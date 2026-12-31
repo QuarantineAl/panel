@@ -128,6 +128,32 @@ test('SigNoz off and on, and a VPN that is not installed', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('settings: a mistake is said at the field, the change is saved, and undone', async ({ page }) => {
+  await open(page, 'postgres');
+  await expect(side(page)).toContainText('30 seconds, the default', SLOW);
+  await axe(page);
+  await press(page, 'Change settings…');
+  const field = side(page).getByLabel('Connections, all apps together');
+  await expect(field).toHaveValue('150');
+  await field.fill('5000');
+  await expect(side(page)).toContainText('The highest is 1000.');
+  await expect(side(page).getByRole('button', { name: 'Save on dev' })).toBeDisabled();
+  await axe(page);
+  await field.fill('300');
+  await expect(side(page)).toContainText('Saving restarts Postgres');
+  await side(page).getByLabel('Longest time for one query').selectOption('No limit');
+  await press(page, 'Save on dev');
+  await expect(side(page).getByRole('heading', { name: 'Settings changed' })).toBeVisible(SLOW);
+  await expect(side(page).getByRole('definition').filter({ hasText: 'No limit' })).toBeVisible(SLOW);
+  await axe(page);
+  await press(page, 'Undo');
+  await expect(side(page).getByRole('definition').filter({ hasText: /^150$/ })).toBeVisible(SLOW);
+  await page.getByRole('link', { name: 'History' }).click();
+  await expect(page.getByRole('listitem').first()).toContainText('300 → 150');
+  await axe(page);
+  expect(problems).toEqual([]);
+});
+
 test('waiting for a runner that is off: it can be stopped', async ({ page }) => {
   dev.github.auto = false;
   await open(page, 'notify');
