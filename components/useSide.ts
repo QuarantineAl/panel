@@ -10,7 +10,7 @@ export function useSide(page: RefObject<HTMLElement | null>, open: string | null
   latest.current = { opener, close };
   useEffect(() => {
     const find = (query: string) => page.current?.querySelector<HTMLElement>(query);
-    const covers = matchMedia('(max-width: 1199px)').matches;
+    const covers = matchMedia('(max-width: 1279px)').matches;
     // On a phone nothing else can be seen, so nothing else can be reached.
     const phone = matchMedia('(max-width: 860px)');
     const rest = () => document.querySelectorAll('header.bar, main > :not(aside)').forEach((e) => e.toggleAttribute('inert', phone.matches && !!open));

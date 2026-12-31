@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+- The side bar is a card of its own now. It always fits the screen and stays there while you scroll, and a form's buttons stay in sight.
+- On a phone it takes the whole screen.
+- Every page begins at the same place, and forms have even spacing.
+
 ## 0.8.0
 
 - New page Programs: accounts for programs that call an app by themselves. Add one, give and take its roles, and remove it. Its password goes straight into the encrypted secrets of the app that uses it; no page shows it.

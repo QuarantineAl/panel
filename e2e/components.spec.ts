@@ -128,6 +128,23 @@ test('SigNoz off and on, and a VPN that is not installed', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('the side bar stays whole on the screen, its buttons too', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 640 });
+  await open(page, 'postgres');
+  await press(page, 'Change settings…');
+  const save = page.getByRole('button', { name: 'Save on dev' });
+  for (const to of [0, 10_000]) {
+    await page.evaluate((y) => scrollTo(0, y), to);
+    const card = await page.locator('aside .insp').boundingBox();
+    expect(card!.y).toBeGreaterThanOrEqual(16);
+    expect(card!.y + card!.height).toBeLessThanOrEqual(640 - 16);
+    await expect(save).toBeInViewport({ ratio: 1 }); // without scrolling the bar itself
+    // and it doesn't cover the field that is being filled in
+    const field = await page.locator('aside :focus').boundingBox();
+    expect(field!.y + field!.height).toBeLessThanOrEqual((await save.boundingBox())!.y);
+  }
+});
+
 test('settings: a mistake is said at the field, the change is saved, and undone', async ({ page }) => {
   await open(page, 'postgres');
   await expect(side(page)).toContainText('30 seconds, the default', SLOW);
