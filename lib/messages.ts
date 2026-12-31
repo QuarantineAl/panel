@@ -17,11 +17,16 @@ const person = z.object({
 });
 const app = z.object({ app: shown, title: shown, open: z.boolean(), note: shown, roles: z.array(z.object({ key: shown, title: shown })).max(1000) });
 const signup = z.object({ open: z.boolean(), switchable: z.boolean() });
+// An account for a program. `saved`: the server has its password.
+const machine = z.object({ user_id: userId, name: shown, locked: z.boolean(), saved: z.boolean(), roles: z.array(shownRole).max(1000) });
+export type Machine = z.infer<typeof machine>;
+export const MACHINE_NAME = /^[a-z][a-z0-9-]{0,62}$/; // of a new one
 export type Person = z.infer<typeof person>;
 export type App = z.infer<typeof app>;
 export type Signup = z.infer<typeof signup>;
 
 const who = z.object({ user_id: userId, email: emailSchema });
+const which = z.object({ user_id: userId, name: z.string().regex(/^[A-Za-z0-9._-]{1,200}$/) });
 const nothing = z.object({});
 const commit = z.string().regex(/^[0-9a-f]{40}$/);
 
@@ -32,6 +37,7 @@ export const READS = {
   },
   'people.apps': { args: nothing, result: z.object({ apps: z.array(app).max(200) }) },
   'signup.get': { args: nothing, result: signup },
+  'machine.list': { args: nothing, result: z.object({ machines: z.array(machine).max(500), users: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,62}$/)).max(200) }) },
   // What a component declares, and what this server has now.
   'settings.get': {
     args: z.object({ app: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/) }),
@@ -56,6 +62,9 @@ export const CHANGES = {
   'person.grant': { args: who.extend(role.shape), result: nothing },
   'person.revoke': { args: who.extend(role.shape), result: nothing },
   'person.remove': { args: who, result: nothing },
+  'machine.grant': { args: which.extend(role.shape), result: nothing },
+  'machine.revoke': { args: which.extend(role.shape), result: nothing },
+  'machine.remove': { args: which, result: nothing },
   'signup.set': { args: z.object({ open: z.boolean() }), result: signup },
 };
 export type ReadOp = keyof typeof READS;

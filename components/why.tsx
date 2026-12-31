@@ -43,6 +43,7 @@ const WHY_COMPONENT: Record<string, string> = {
   bad_value: 'The server doesn\'t take this value.',
   not_loaded: 'The app doesn\'t load its secrets file, so it would not get this. The lines its compose file needs are shown with its secrets.',
   not_encrypted: 'Your browser could not encrypt it, so nothing was sent. Try a newer browser.',
+  programs_too_old: 'This server needs platform 1.37.0 or newer for this.',
   settings_too_old: 'This server needs platform 1.35.0 or newer to show its settings.',
   failed: 'It failed. The log on GitHub says why.',
   cancelled: 'It was stopped.',
@@ -59,4 +60,17 @@ export function whyComponent(code: string): ReactNode {
   if (code === 'not_connected') return <>GitHub is not connected. <a href="/servers#github">Connect it</a></>;
   if (code === 'too_old') return <>This server needs platform {COMPONENTS_SINCE} or newer. <a href="https://github.com/QuarantineAl/platform/blob/main/docs/site/cli/core.md" target="_blank" rel="noreferrer">How to update it</a></>;
   return Object.hasOwn(WHY_COMPONENT, code) ? WHY_COMPONENT[code] : why(code);
+}
+
+// And for programs.
+const WHY_PROGRAM: Record<string, string> = {
+  changed: 'This program changed in the meantime, so nothing was done. Look at it again.',
+  locked: 'The platform uses this account, so it can\'t be changed here.',
+  bad_request: 'The server doesn\'t accept this name.',
+  too_old: 'This server needs platform 1.37.0 or newer to show its programs.',
+};
+export function whyProgram(code: string): ReactNode {
+  if (code === 'no-login') return <>Your session ended. <a href="/oauth2/start?rd=%2Fprograms">Sign in again</a></>;
+  if (code === 'not_allowed') return <>This server doesn&apos;t let the panel change programs. On the server, as root: <code>quarantine panel access manage</code></>;
+  return Object.hasOwn(WHY_PROGRAM, code) ? WHY_PROGRAM[code] : why(code);
 }

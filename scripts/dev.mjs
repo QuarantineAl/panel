@@ -107,6 +107,10 @@ export async function startDev({ port = 4400 } = {}) {
         const secret = servers[inputs.environment].world.secrets[app].find((one) => one.key === key);
         undone.set(inputs.change_id, () => { secret.value = secret.before; });
         Object.assign(secret, { before: secret.value, value });
+      } else if (inputs.action === 'machine-add') {
+        const { name, app, role } = JSON.parse(inputs.data);
+        const { world } = servers[inputs.environment];
+        world.machines.push({ user_id: world.nextId(), name, locked: false, saved: true, roles: [{ app, role }] });
       } else if (inputs.action === 'secret-undo') undone.get(JSON.parse(inputs.data).change)();
       else if (inputs.action === 'off') Object.assign(one, { wanted: false, services: [], containers: [] });
       else Object.assign(one, { wanted: true, version: inputs.version, services: SERVICES[one.name], containers: SERVICES[one.name].map((s) => container(s)) });

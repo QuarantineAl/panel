@@ -4,14 +4,16 @@ import type { ChangeOp } from './messages.ts';
 import type { Component } from './report.ts';
 import type { Values } from './componentSettings.ts';
 
-export type Action = 'on' | 'off' | 'version' | 'set' | 'secret' | 'secret-undo';
-// Settings, a secret encrypted for the server, or the change to take back.
-export type Data = { values: Values } | { key: string; sealed: string } | { key: string; change: string };
+export type Action = 'on' | 'off' | 'version' | 'set' | 'secret' | 'secret-undo' | 'machine-add';
+// Settings, a secret encrypted for the server, the change to take back, or
+// a new machine user with its first role.
+export type Data = { values: Values } | { key: string; sealed: string } | { key: string; change: string } | { name: string; app: string; role: string };
 // The others change what an app gets, not whether it runs.
 export const switches = (action: Action): boolean => action === 'on' || action === 'off' || action === 'version';
 
-export function mustType(op: ChangeOp, args: { email?: string; open?: boolean }, environment: string): string | null {
+export function mustType(op: ChangeOp, args: { email?: string; name?: string; open?: boolean }, environment: string): string | null {
   if (op === 'person.remove') return args.email ?? '';
+  if (op === 'machine.remove') return args.name ?? '';
   if (op === 'signup.set' && args.open && environment === 'prod') return environment;
   return null;
 }

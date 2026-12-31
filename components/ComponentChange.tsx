@@ -24,7 +24,7 @@ const DONE_MS = 10 * 60_000;
 const FAILED_MS = 24 * 3600_000;
 
 const isOn = ({ state }: NodeView) => state !== 'off' && state !== 'unexpected';
-const wasSaved = ({ undo, result }: ChangeView) => undo !== null && result !== 'done';
+const wasSaved = ({ again, action, failedStep }: ChangeView) => again && !(action === 'machine-add' && failedStep === 'write');
 
 // Whether a change that ended is still worth showing.
 function matters(change: ChangeView, c: NodeView, now: number, has: string[]): boolean {
@@ -159,7 +159,7 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change, fixe
   return (
     <div className="act">
       {change && <Ended change={change} env={env} now={now} server={server} />}
-      {change && wasSaved(change) ? (
+      {change?.again ? (
         <div className="row">
           <button className="btn main" disabled={busy || !current} onClick={() => run(() => repeat(id))}>Try again</button>
           {undo}
@@ -239,6 +239,7 @@ const DOING: Record<Action, [string, string, string]> = {
   version: ['Changing the version', 'Version changed', 'Version not changed'],
   set: ['Changing the settings', 'Settings changed', 'Settings not changed'],
   secret: ['Saving the secret', 'Secret saved', 'Secret not saved'],
+  'machine-add': ['Adding the program', 'Program added', 'Program not added'],
   'secret-undo': ['Putting the secret back', 'Secret put back', 'Secret not put back'],
 };
 export const doing = ({ action }: ChangeView) => DOING[action][0];
@@ -272,10 +273,10 @@ function Steps({ steps, env, now }: { steps: Step[]; env: string; now: number })
 }
 const OnGitHub = ({ url }: { url: string | null }) => url && <p><a href={url} target="_blank" rel="noreferrer">See it on GitHub</a></p>;
 
-function Progress({ change, env, now }: { change: ChangeView; env: string; now: number }) {
+export function Progress({ change, env, now }: { change: ChangeView; env: string; now: number }) {
   return (
     <>
-      <div role="status"><h3>{doing(change)}</h3></div>
+      <div role="status"><h3>{doing(change)}{change.program && ` ${change.program}`}</h3></div>
       {change.steps.length ? <Steps steps={change.steps} env={env} now={now} /> : <p>{change.silent ? '' : 'Starting it on GitHub…'}</p>}
       {change.silent && <p className="warn">GitHub doesn&apos;t answer right now. The change goes on without this page.</p>}
       <OnGitHub url={change.url} />
@@ -289,7 +290,7 @@ export function reason(log: string[]): string | null {
   return said.at(-1) ?? null;
 }
 
-function Ended({ change, env, now, server }: { change: ChangeView; env: string; now: number; server: ServerState }) {
+export function Ended({ change, env, now, server }: { change: ChangeView; env: string; now: number; server: ServerState }) {
   const { result, action, failedStep, log } = change;
   const time = change.finishedAt && <span className="mute"> {span(change.finishedAt, now)} ago</span>;
   if (result === 'done') {
@@ -308,10 +309,11 @@ function Ended({ change, env, now, server }: { change: ChangeView; env: string; 
       {said ? <p className="why" role="alert">{said}</p> : result !== 'failed' && <p className={result === 'replaced' ? '' : 'why'} role="alert">{whyComponent(result!)}</p>}
       <Steps steps={change.steps} env={env} now={now} />
       {failedStep === 'write' && wasSaved(change) && <p>It may be in git already. Undo it to be sure.</p>}
-      {failedStep === 'deploy' && result !== 'replaced' && <p>{env} runs what it ran before, but git has the change. Until you undo it or it works, the next deploy of {env} will try it again.</p>}
+      {failedStep === 'deploy' && result !== 'replaced' && <p>{env} runs what it ran before, but git has the change. Until {action === 'machine-add' ? '' : 'you undo it or '}it works, the next deploy of {env} will try it again.</p>}
       {failedStep === 'stop' && <p>It is off in git, and still runs on {env}. Try again repeats only that step.</p>}
       {failedStep === 'save' && <p>It works on {env}, but its new passwords are not in git yet. Try again repeats only that.</p>}
-      {(failedStep === 'allow' || failedStep === 'write') && !wasSaved(change) && <p>Nothing was changed.</p>}
+      {action === 'machine-add' && failedStep === 'write' && <p>The account is there, but its password is not saved. Try again, or remove it under Programs.</p>}
+      {(failedStep === 'allow' || failedStep === 'write') && !change.again && <p>Nothing was changed.</p>}
       {log.length > 0 && <details><summary>Its log, up to the error</summary><pre tabIndex={0}>{log.join('\n')}</pre></details>}
       <OnGitHub url={change.url} />
     </div>

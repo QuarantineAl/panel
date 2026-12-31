@@ -4,7 +4,7 @@ import type { HistoryEntry } from '../lib/view.ts';
 import { Bar, Choices } from './Bar.tsx';
 import { keyOf, nameOf, useServerChoice } from './ServerChoice.tsx';
 import { span } from './time.ts';
-import { why, whyComponent } from './why.tsx';
+import { why, whyComponent, whyProgram } from './why.tsx';
 
 type Server = { id: string; environment: string; domain: string };
 type Props = { servers: Server[]; initial: HistoryEntry[]; pageSize: number; now: string; org: string; logo: string | null; wanted?: string };
@@ -28,6 +28,10 @@ function words({ action, target, server, detail }: HistoryEntry): [string, strin
     'component.set': [`Changed the settings of ${detail.app}`, `Change the settings of ${detail.app}`],
     'component.secret': [`Set the secret “${detail.secret}” of ${detail.app}`, `Set the secret “${detail.secret}” of ${detail.app}`],
     'component.secret-undo': [`Put back the secret “${detail.secret}” of ${detail.app}`, `Put back the secret “${detail.secret}” of ${detail.app}`],
+    'component.machine-add': [`Added the program ${detail.program} with ${detail.role}, used ${detail.elsewhere ? 'somewhere else' : `by ${detail.app}`}`, `Add the program ${detail.program} with ${detail.role}`],
+    'machine.grant': [`Gave the program ${who} ${role}`, `Give the program ${who} ${role}`],
+    'machine.revoke': [`Took ${role} from the program ${who}`, `Take ${role} from the program ${who}`],
+    'machine.remove': [`Removed the program ${who}`, `Remove the program ${who}`],
     'component.again': [`Tried ${detail.app} again`, `Try ${detail.app} again`],
     'github.create': ['Created the app on GitHub', 'Create the app on GitHub'],
     'github.connect': [`Connected GitHub to ${detail.app}`, `Connect GitHub to ${detail.app}`],
@@ -96,7 +100,7 @@ export function History({ servers, initial, pageSize, now, org, logo, wanted }: 
                       : result === 'unconfirmed' ? <span className="pill unexpected">Can&apos;t tell whether it worked</span>
                       : result !== 'done' && <span className="pill attention">Not done</span>}
                     {detail.settings?.map(({ title, from, to }) => <small key={title}>{title}: {from} → {to}</small>)}
-                    {result && result !== 'done' && result !== 'unconfirmed' && <small>{entry.action.startsWith('component.') ? whyComponent(result) : why(result, entry.target ?? undefined)}</small>}
+                    {result && result !== 'done' && result !== 'unconfirmed' && <small>{entry.action.startsWith('component.') ? whyComponent(result) : entry.action.startsWith('machine.') ? whyProgram(result) : why(result, entry.target ?? undefined)}</small>}
                     <small>{entry.actor ?? 'Someone'}{entry.server && ` on ${entry.server}`}</small>
                   </div>
                   <time dateTime={entry.at}>{span(entry.at, Date.parse(now))} ago<small>{utc(entry.at)}</small></time>

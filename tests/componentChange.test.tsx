@@ -18,7 +18,7 @@ const server = (one: NodeView, over: object = {}) => ({
 const steps = (...states: Step['state'][]): Step[] => states.map((state, i) => ({ name: (['allow', 'write', 'deploy', 'save'] as const)[i], state, startedAt: null }));
 const change = (over: Partial<ChangeView> = {}): ChangeView => ({
   id: 'x', app: 'n8n', action: 'on', version: '', askedAt: '2026-12-31T09:58:00Z', finishedAt: '2026-12-31T09:59:00Z', result: 'failed', failedStep: 'deploy',
-  steps: steps('done', 'done', 'failed'), url: 'https://github.example/runs/1', log: [], silent: false, undo: { action: 'off', version: '' }, ...over,
+  steps: steps('done', 'done', 'failed'), url: 'https://github.example/runs/1', log: [], silent: false, undo: { action: 'off', version: '' }, again: over.undo !== null && (over.result ?? 'failed') !== 'done', program: null, ...over,
 });
 const refresh = vi.fn(async () => {});
 const show = (one = c(OFF), { on = {}, connected = true, newest = null as ChangeView | null, current = true } = {}) =>

@@ -5,8 +5,8 @@ A web page that shows everything on an organization's
 
 It draws each server as a map: what runs, what needs attention, what is off.
 It also shows the people who can sign in there and their roles. Where a server
-allows it, you can add and remove people, change their roles, and turn apps on
-and off. Every change is in the history.
+allows it, you can add and remove people and programs, change their roles, turn apps on
+and off, and change their settings and secrets. Every change is in the history.
 
 To use it, follow
 [The panel](https://github.com/QuarantineAl/platform/blob/main/docs/site/guides/panel.md)
