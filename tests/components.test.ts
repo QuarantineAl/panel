@@ -351,13 +351,13 @@ test('GitHub does not answer: the page does not wait for it', async () => {
 
 const setting = (key: string, over: object = {}) => ({ key, title: `T ${key}`, help: '', type: 'number', default: '100', min: '50', max: '1000', options: [], restarts: true, value: null, ...over });
 // The server's agent: answers what is asked until the test ends.
-async function answering(id: string, settings: object[]) {
+async function answering(id: string, settings: object[], over: object = {}) {
   const stop = new AbortController();
   onTestFinished(() => stop.abort());
   void (async () => {
     while (!stop.signal.aborted) {
       const message = await takeNext(id, stop.signal);
-      if (message) await answered(db, id, message.id, { ok: true, result: { settings } });
+      if (message) await answered(db, id, message.id, { ok: true, result: { settings, ...over } });
     }
   })();
 }
@@ -412,4 +412,44 @@ test('settings that failed are in git: nothing else starts, but they can be put 
   expect(await set(id, { MAX: '150' })).toHaveProperty('id');
   await settled(id);
   expect(await change(id)).toHaveProperty('id');
+});
+
+const SECRETS = { secrets: [{ key: 'MAIL_PASSWORD', title: 'Mail password', help: '', set: true }], recipient: `age1${'q'.repeat(58)}`, problem: '' };
+const SEALED = btoa('only the server opens this');
+const secret = (id: string, data: object = { key: 'MAIL_PASSWORD', sealed: SEALED }, over: object = {}) => change(id, { action: 'secret', app: 'shop', data, ...over });
+
+test('a secret: passed on encrypted, in no table, and it can be put back', async () => {
+  const id = await server('dev', SETS);
+  await answering(id, [], SECRETS);
+  expect(await settingsOf(db, id, 'shop')).toMatchObject({ secrets: [{ key: 'MAIL_PASSWORD', set: true, changedAt: null }], now: expect.any(Number) });
+  const asked = await secret(id) as { id: string };
+  expect(JSON.parse(started()[0].inputs.data)).toEqual({ key: 'MAIL_PASSWORD', sealed: SEALED });
+  const back = { key: 'MAIL_PASSWORD', change: asked.id };
+  expect(await settled(id)).toMatchObject({ action: 'secret', result: 'done', undo: { action: 'secret-undo', data: back } });
+  expect(await settingsOf(db, id, 'shop')).toMatchObject({ secrets: [{ changedAt: expect.any(String) }] });
+  expect((await listHistory(db, { limit: 1 }))[0]).toMatchObject({ action: 'component.secret', result: 'done', detail: { app: 'Shop', secret: 'Mail password' } });
+  for (const table of ['component_changes', 'audit_log']) expect(JSON.stringify(await db.query(`SELECT * FROM ${table}`))).not.toContain(SEALED);
+  expect(await secret(id, back, { action: 'secret-undo' })).toHaveProperty('id');
+  expect(await settled(id)).toMatchObject({ action: 'secret-undo', result: 'done' });
+});
+
+test('secrets that are refused before anything starts', async () => {
+  const id = await server('dev', SETS);
+  await answering(id, [setting('MAX')], { ...SECRETS, problem: 'not_loaded' });
+  expect(await secret(id)).toEqual({ refused: 'not_loaded' });
+  expect(await secret(id, { key: 'OTHER', sealed: SEALED })).toEqual({ refused: 'locked' });
+  expect(await secret(id, { key: 'MAX', sealed: SEALED })).toEqual({ refused: 'locked' });
+  for (const wrong of [{ key: 'MAIL_PASSWORD', sealed: 'plain text!' }, { key: 'MAIL_PASSWORD' }, { sealed: SEALED }]) expect(await secret(id, wrong)).toEqual({ refused: 'bad_version' });
+  expect(started()).toEqual([]);
+});
+
+test('a secret that failed is in git: only putting it back may start', async () => {
+  const id = await server('dev', SETS);
+  await answering(id, [], SECRETS);
+  github.world.fail = 'deploy';
+  const asked = await secret(id) as { id: string };
+  await settled(id);
+  expect(await secret(id)).toEqual({ refused: 'unfinished' });
+  github.world.fail = null;
+  expect(await secret(id, { key: 'MAIL_PASSWORD', change: asked.id }, { action: 'secret-undo' })).toHaveProperty('id');
 });

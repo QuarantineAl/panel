@@ -68,7 +68,7 @@ const uniqueByName = (list: Component[]) => [...new Map(list.map((c) => [c.name,
 
 export type HistoryEntry = Pick<Entry, 'id' | 'actor' | 'action' | 'server' | 'target' | 'result'> & {
   at: string; detail: { app?: string; role?: string; open?: boolean; version?: string; roles?: { app: string; role: string }[];
-  settings?: { title: string; from: string; to: string }[]; };
+  settings?: { title: string; from: string; to: string }[]; secret?: string };
 };
-export const historyView = (entries: Entry[]): HistoryEntry[] => entries.map(({ at, detail: { app, role, open, roles, version, settings }, ...entry }) => (
-  { ...entry, at: at.toISOString(), detail: { app, role, open, roles, version, settings } as HistoryEntry['detail'] }));
+export const historyView = (entries: Entry[]): HistoryEntry[] => entries.map(({ at, detail: { app, role, open, roles, version, settings, secret }, ...entry }) => (
+  { ...entry, at: at.toISOString(), detail: { app, role, open, roles, version, settings, secret } as HistoryEntry['detail'] }));

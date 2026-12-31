@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- Secrets: give an app a new password or key from the map. Your browser encrypts it for the one server that can open it; the panel, its database and GitHub never see it, and no page shows a saved value. It can be undone.
+- Needs platform 1.36.0.
+
 ## 0.6.0
 
 - Settings: what an app or a part of the platform declares can be changed from the map, for example Postgres's connections or the name of your organization. The page checks each value, says who is interrupted, and can undo it.

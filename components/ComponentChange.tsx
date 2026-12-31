@@ -3,7 +3,7 @@ import { Check, Circle, LoaderCircle, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { changeComponent, repeat, stop } from '../app/components/actions.ts';
 import type { ChangeView, ComponentRequest, Step } from '../lib/components.ts';
-import { mustTypeForComponent, onlyInGit, SWITCHES, usedBy, type Action, type Data } from '../lib/confirm.ts';
+import { mustTypeForComponent, onlyInGit, SWITCHES, switches, usedBy, type Action, type Data } from '../lib/confirm.ts';
 import type { Pending } from '../lib/messages.ts';
 import type { NodeView, ServerState } from '../lib/view.ts';
 import { Confirm } from './Confirm.tsx';
@@ -134,9 +134,9 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change, fixe
       <div className="act">
         <Confirm type={typeFor(asking)} danger={asking === 'off'} busy={busy} focus={asking !== 'version'}
           waiting={busy || same || (prod && !head) || !VERSION.test(version.trim())}
-          action={asking === 'on' ? `Turn on on ${env}` : asking === 'off' ? `Turn off on ${env}` : asking === 'set' ? 'Undo' : 'Change the version'}
+          action={asking === 'on' ? `Turn on on ${env}` : asking === 'off' ? `Turn off on ${env}` : !switches(asking) ? 'Undo' : 'Change the version'}
           onConfirm={(typed) => start(asking, version.trim(), typed)} onCancel={() => { setAsking(null); setProblem(null); }}>
-          {asking === 'set' && <h3>Put the old settings of {c.title} back</h3>}
+          {!switches(asking) && <h3>Put the old {asking === 'set' ? 'settings' : 'secret'} of {c.title} back</h3>}
           {asking === 'on' && <><h3>Turn on {c.title}</h3><StartNote c={c} server={server} /></>}
           {asking === 'off' && (
             <><h3>Turn off {c.title}</h3>
@@ -238,6 +238,8 @@ const DOING: Record<Action, [string, string, string]> = {
   off: ['Turning off', 'Turned off', 'Not turned off'],
   version: ['Changing the version', 'Version changed', 'Version not changed'],
   set: ['Changing the settings', 'Settings changed', 'Settings not changed'],
+  secret: ['Saving the secret', 'Secret saved', 'Secret not saved'],
+  'secret-undo': ['Putting the secret back', 'Secret put back', 'Secret not put back'],
 };
 export const doing = ({ action }: ChangeView) => DOING[action][0];
 
@@ -294,6 +296,7 @@ function Ended({ change, env, now, server }: { change: ChangeView; env: string; 
     return (
       <div className="ended">
         <div role="status"><h3>{DOING[action][1]}</h3></div>{time && <p>{time}</p>}
+        {action === 'secret' && <p>If the old one leaked, also cancel it where it was made. It stays in git, encrypted.</p>}
         {action === 'on' && !SWITCHES.includes(change.app) && <p>If it asks for a sign-in, nobody may open it before you say so. <a href={`/people?server=${server.environment}`}>Choose who</a></p>}
       </div>
     );

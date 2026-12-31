@@ -41,6 +41,7 @@ const WHY_COMPONENT: Record<string, string> = {
   locked: 'This can\'t be changed from the panel.',
   bad_version: 'That is not a version.',
   bad_value: 'The server doesn\'t take this value.',
+  not_loaded: 'The app doesn\'t load its secrets file, so it would not get this. The lines its compose file needs are shown with its secrets.',
   settings_too_old: 'This server needs platform 1.35.0 or newer to show its settings.',
   failed: 'It failed. The log on GitHub says why.',
   cancelled: 'It was stopped.',
