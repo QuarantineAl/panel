@@ -55,6 +55,7 @@ svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-widt
 
 /* page */
 .page{max-width:1520px;margin:0 auto;padding:28px 32px 32px;display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:auto auto 1fr;gap:0 28px}
+.above{grid-area:2/1;min-width:0}
 .page>section{grid-column:1;grid-row:3;min-width:0}
 .head{grid-area:1/1;display:flex;align-items:end;justify-content:space-between;gap:16px 24px;flex-wrap:wrap;margin-bottom:28px}
 h1{font-size:28px;line-height:34px;font-weight:600;letter-spacing:-.28px;text-wrap:balance}
@@ -169,6 +170,16 @@ aside{min-width:0}.below{display:none}
 .issue{display:flex;gap:10px;align-items:center;width:100%;margin-top:10px;text-align:left;border:1px solid var(--danger);background:var(--danger-soft);border-radius:10px;padding:10px 12px}
 .issue span{flex:1}.issue small{display:block;font-size:13px;color:var(--danger)}
 .notice{grid-area:2/1;display:flex;gap:12px;align-items:center;padding:12px 16px;margin-bottom:24px;border:1px solid var(--field);border-radius:10px;background:var(--soft)}
+
+/* a new server's list */
+.setup{margin-bottom:28px;padding:20px 20px 8px;background:var(--surface);border:1px solid var(--line);border-radius:16px}
+.setup h2{font-size:17px;line-height:24px;font-weight:600;margin-bottom:8px}
+.setup li{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 0;border-top:1px solid var(--line)}
+.setup li:first-child{border-top:0}
+.setup .grow{flex:1;min-width:0}.setup b{font-weight:600}.setup small{display:block;font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+.setup .mark{display:grid;place-items:center;width:22px;height:22px;flex:none;border-radius:50%;border:1.5px solid var(--field)}
+.setup .done .mark{border-color:transparent;background:var(--success-soft);color:var(--success)}.setup .mark .i{width:14px;height:14px;stroke-width:2.5}
+.setup .may{padding:14px 0 12px;border-top:1px solid var(--line)}.setup .may p{color:var(--mute);max-width:70ch}.setup .may .cli{margin-top:10px;max-width:520px}
 
 /* table */
 .tw{overflow-x:auto}table{width:100%;border-collapse:collapse}

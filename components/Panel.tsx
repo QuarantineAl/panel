@@ -9,6 +9,7 @@ import { Details, Overview } from './Details.tsx';
 import { isBad, isCurrent } from './labels.ts';
 import { ServerChoices, useServerChoice } from './ServerChoice.tsx';
 import { ServerMap } from './Map.tsx';
+import { SetupList } from './SetupList.tsx';
 import { morph, OUT, rise, still } from './motion.ts';
 import { TableView } from './TableView.tsx';
 import { span } from './time.ts';
@@ -71,7 +72,10 @@ export function Panel({ initial, org, logo, wanted }: { initial: StateView; org:
       </Bar>
       <main className={['page', !current && 'gone', selected && 'open'].filter(Boolean).join(' ')} ref={page}>
         <div className="head"><div><Title text={title} /><p className="sub">{current && <Beat at={server.reportedAt} />}{sub}</p></div></div>
-        <Notice link={link} now={now} state={state} server={server} />
+        <div className="above">
+          <Notice link={link} now={now} state={state} server={server} />
+          <SetupList server={server} servers={state.servers.length} org={org} />
+        </div>
         <section aria-label="Components">
           {server.components.length > 0 && (view === 'map'
             ? <ServerMap server={server} current={current} opening={opening} selected={selected} onSelect={setChosen} />

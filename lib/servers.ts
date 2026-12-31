@@ -1,15 +1,16 @@
 // The joined servers and what they last reported.
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { Db } from './db.ts';
 import { addEntry } from './history.ts';
 import type { Admin } from './identity.ts';
+import { hash } from './joinCode.ts';
 import { isUnavailable, reportSchema, type Report } from './report.ts';
 import { componentState, runnerLastUp, type LastUp } from './state.ts';
 
-const CODE_MINUTES = 15;
 const SILENT_MS = 30_000; // longer than this without a call: not reachable
 const GAP_MS = 60_000; // longer than this between reports: changes were missed
 
+export { createJoinCode } from './joinCode.ts';
 export type Problem = 'unreadable' | 'unavailable';
 export type ServerView = {
   id: string;
@@ -24,23 +25,6 @@ export type ServerView = {
   since: Record<string, Date | null>;
   runnerLastUp: LastUp;
 };
-
-// Codes and tokens are long and random, so a plain hash is enough.
-const hash = (secret: string) => createHash('sha256').update(secret).digest('hex');
-
-export async function createJoinCode(db: Db, actor: Admin, now: Date): Promise<string> {
-  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0 O 1 I
-  const four = () => Array.from({ length: 4 }, () => letters[randomInt(letters.length)]).join('');
-  const code = [four(), four(), four(), four()].join('-');
-  await db.transaction(async (query) => {
-    await query('DELETE FROM join_codes WHERE expires_at < $1', [now]);
-    await query('INSERT INTO join_codes (code_hash, created_by, created_by_email, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)', [
-      hash(code), actor.id, actor.email, now, new Date(now.getTime() + CODE_MINUTES * 60_000),
-    ]);
-    await addEntry(query, { at: now, actor, action: 'join_code.create' });
-  });
-  return code;
-}
 
 // Null when the code is wrong, used or too old.
 export async function joinServer(

@@ -92,6 +92,7 @@ check "its tables are there" docker exec "$NAME-db" psql -U postgres -tAc 'SELEC
 check "no login: no data" get /api/state 401
 check "no login: the page says so" get / 200
 check "no token: no work for an agent" get /agent/v1/next 401
+check "setup gets a join code" bash -c "docker exec '$NAME-web' node join-code.ts | grep -Eq '^([A-Z2-9]{4}-){3}[A-Z2-9]{4}\$'"
 # Other apps' logins can put 30 KB of cookies on every address of the domain.
 check "a browser with many cookies gets in" \
   docker exec "$NAME-web" sh -c 'wget -O /dev/null --header "Cookie: x=$(head -c 40000 /dev/zero | tr "\0" a)" http://127.0.0.1:8080/'
