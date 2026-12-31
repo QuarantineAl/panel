@@ -26,9 +26,12 @@ const FAILED_MS = 24 * 3600_000;
 const isOn = ({ state }: NodeView) => state !== 'off' && state !== 'unexpected';
 const wasSaved = ({ again, action, failedStep }: ChangeView) => again && !(action === 'machine-add' && failedStep === 'write');
 
+// The one before, when this one never got to git and that one is still there.
+const stillInGit = ({ standing }: ChangeView, c: NodeView, has: string[]) => (standing && onlyInGit(standing, { ...c, on: isOn(c) }, has) ? standing : null);
+
 // Whether a change that ended is still worth showing.
 function matters(change: ChangeView, c: NodeView, now: number, has: string[]): boolean {
-  if (change.result === null) return true;
+  if (change.result === null || stillInGit(change, c, has)) return true;
   const age = now - Date.parse(change.finishedAt ?? change.askedAt);
   if (change.result === 'done') return age < DONE_MS;
   if (change.failedStep === 'stop') return c.state !== 'off';
@@ -72,7 +75,7 @@ export function blockedBy(server: ServerState, job: Job | null): { c: NodeView; 
   const c = job?.change && server.components.find(({ name }) => name === job.change!.app);
   if (!c) return null;
   const running = job.change!.result === null;
-  return running || onlyInGit(job.change!, { ...c, on: isOn(c) }, server.changes) ? { c, running } : null;
+  return running || onlyInGit(job.change!, { ...c, on: isOn(c) }, server.changes) || stillInGit(job.change!, c, server.changes) ? { c, running } : null;
 }
 
 // How to do it without the page.
@@ -118,7 +121,9 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change, fixe
   const open = (action: Action, wanted = '', about?: Data) => { setAsking(action); setVersion(wanted); setData(about); setHead(null); setProblem(null); };
   // Straight away where nothing has to be read first.
   const begin = (action: Action, wanted = '', about?: Data) => (typeFor(action) === null ? void start(action, wanted, undefined, about) : open(action, wanted, about));
-  const undo = change?.undo && <button className="btn" disabled={busy || !current} onClick={() => begin(change.undo!.action, change.undo!.version, change.undo!.data)}>Undo</button>;
+  const standing = change && stillInGit(change, c, server.changes);
+  const back = change?.undo ?? standing?.undo;
+  const undo = back && <button className="btn" disabled={busy || !current} onClick={() => begin(back.action, back.version, back.data)}>Undo</button>;
 
   const alert = problem && <p className="why" role="alert">{whyComponent(problem)}</p>;
   const blocked = blockedBy(server, job);
@@ -129,7 +134,7 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change, fixe
   }
   if (asking) {
     // After a failed deploy the server runs the old version, and git has the new one.
-    const same = asking === 'version' && version.trim() === c.version && !(change?.undo?.action === 'version' && change.undo.version === version.trim());
+    const same = asking === 'version' && version.trim() === c.version && !(back?.action === 'version' && back.version === version.trim());
     return (
       <div className="act">
         <Confirm type={typeFor(asking)} danger={asking === 'off'} busy={busy} focus={asking !== 'version'}
@@ -164,6 +169,8 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change, fixe
           <button className="btn main" disabled={busy || !current} onClick={() => run(() => repeat(id))}>Try again</button>
           {undo}
         </div>
+      ) : standing ? (
+        <><p>The change before it is still in git, but not on {env}. Undo it first.</p><div className="row">{undo}</div></>
       ) : theirs ? (
         <p>{blocked!.running ? <>Another change is running on {env}: </> : <>Another change is in git, but not on {env}. The next deploy would bring it, so try it again or undo it first: </>}
           <button className="chip" onClick={() => onSelect(theirs.name)}>{theirs.title}</button></p>
@@ -179,7 +186,7 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change, fixe
           {c.lock !== 'bucket' && <button className="btn" disabled={busy || !current} onClick={() => open('off')}>Turn off…</button>}
         </div>
       )}
-      {undo && !wasSaved(change!) && <div className="row after">{undo}</div>}
+      {undo && !standing && !wasSaved(change!) && <div className="row after">{undo}</div>}
       {!fixed && !change && isOn(c) && c.lock === 'bucket' && <p className="after">It can&apos;t be turned off while an app keeps files in it.</p>}
       {alert}
     </div>
@@ -313,7 +320,8 @@ export function Ended({ change, env, now, server }: { change: ChangeView; env: s
       {failedStep === 'stop' && <p>It is off in git, and still runs on {env}. Try again repeats only that step.</p>}
       {failedStep === 'save' && <p>It works on {env}, but its new passwords are not in git yet. Try again repeats only that.</p>}
       {action === 'machine-add' && failedStep === 'write' && <p>The account is there, but its password is not saved. Try again, or remove it under Programs.</p>}
-      {(failedStep === 'allow' || failedStep === 'write') && !change.again && <p>Nothing was changed.</p>}
+      {action === 'machine-add' && failedStep === 'allow' && <p>Its account may be there already, without a saved password. Look under Programs, and remove it before you try again.</p>}
+      {(failedStep === 'allow' || failedStep === 'write') && !change.again && action !== 'machine-add' && <p>Nothing was changed.</p>}
       {log.length > 0 && <details><summary>Its log, up to the error</summary><pre tabIndex={0}>{log.join('\n')}</pre></details>}
       <OnGitHub url={change.url} />
     </div>

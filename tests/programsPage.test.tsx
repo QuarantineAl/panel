@@ -67,7 +67,7 @@ const fill = (name: string, role = 'billing billing:access', user = 'billing') =
 const add = (env = 'dev') => side().getByRole<HTMLButtonElement>('button', { name: `Add to ${env}` });
 const adding = (over: Partial<ChangeView> = {}): ChangeView => ({
   id: 'x', app: 'billing', action: 'machine-add', version: '', askedAt: NOW.toISOString(), finishedAt: null, result: null, failedStep: null,
-  steps: [{ name: 'allow', state: 'running', startedAt: null }], url: null, log: [], silent: false, undo: null, again: false, program: 'report-bot', ...over,
+  steps: [{ name: 'allow', state: 'running', startedAt: null }], url: null, log: [], silent: false, undo: null, again: false, program: 'report-bot', standing: null, ...over,
 });
 
 test('the list: what each may do, and what stands out', async () => {

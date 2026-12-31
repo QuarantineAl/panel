@@ -339,6 +339,23 @@ test('undo after a failed deploy: the server went back by itself, and git must t
   expect(await change(id, { action: 'off' })).toEqual({ refused: 'changed' }); // only once
 });
 
+test('an undo that the server refuses: the failed change is not forgotten', async () => {
+  const id = await server('dev', SETS);
+  await answering(id, [setting('MAX', { value: '150' })]);
+  github.world.fail = 'deploy';
+  const failed = await set(id, { MAX: '300' }) as { id: string };
+  await settled(id);
+  github.world.fail = 'allow';
+  expect(await set(id, { MAX: '150' })).toHaveProperty('id');
+  const view = await settled(id);
+  expect(view).toMatchObject({ failedStep: 'allow', undo: null, again: false, standing: { id: failed.id, action: 'set', failedStep: 'deploy', undo: { data: { values: { MAX: '150' } } } } });
+  github.world.fail = null;
+  expect(await change(id)).toEqual({ refused: 'unfinished' });
+  expect(await set(id, { MAX: '150' })).toHaveProperty('id');
+  expect(await settled(id)).toMatchObject({ result: 'done', standing: null });
+  expect(await change(id)).toHaveProperty('id');
+});
+
 test('GitHub does not answer: the page does not wait for it', async () => {
   const id = await server();
   await change(id);

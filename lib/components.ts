@@ -72,7 +72,7 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
   if (!component || (switches(action) && lockOf(component, action))) return { refused: 'locked' };
   // A failed deploy puts the server back, but git still has the change. So
   // undoing it looks, from the server alone, like nothing to do.
-  const last = await newest(db, server.id);
+  const last = inGit(await recent(db, server.id));
   const undo = last && wasSaved(last) ? inverse(last) : null;
   const undoing = last?.app === app && undo?.action === action && undo.version === version && same(undo.data, data);
   if (last && (last.app !== app || !switches(last.action) || !switches(action)) && !undoing) {
@@ -194,6 +194,8 @@ export type ChangeView = {
   undo: { action: Action; version: string; data?: Data } | null;
   again: boolean; // the step that failed can be repeated
   program: string | null; // the machine user that is added
+  // The one that is in git since before, when this one never got there.
+  standing: Pick<ChangeView, 'id' | 'action' | 'version' | 'result' | 'failedStep' | 'undo'> | null;
 };
 
 // "change / deploy / deploy" is a job of our step "deploy".
@@ -291,8 +293,12 @@ async function look(db: Db, row: Row): Promise<void> {
   return seen.reading;
 }
 
-const newest = async (db: Db, serverId: string): Promise<Row | undefined> =>
-  (await db.query<Row>('SELECT * FROM component_changes WHERE server_id = $1 ORDER BY asked_at DESC LIMIT 1', [serverId]))[0];
+const recent = (db: Db, serverId: string): Promise<Row[]> =>
+  db.query<Row>('SELECT * FROM component_changes WHERE server_id = $1 ORDER BY asked_at DESC LIMIT 50', [serverId]);
+const newest = async (db: Db, serverId: string): Promise<Row | undefined> => (await recent(db, serverId))[0];
+// The last one that got as far as git, or may have. One that was refused
+// before doesn't take the place of a failed one there.
+const inGit = (rows: Row[]) => rows.find((row) => row.result === null || row.result === 'done' || row.result === 'unconfirmed' || wasSaved(row));
 
 const inverse = (row: Row): ChangeView['undo'] =>
   row.action === 'machine-add' ? null : // it is removed on its own page
@@ -314,13 +320,16 @@ export async function newestChange(db: Db, serverId: string, wait = 4_000): Prom
   let row = await newest(db, serverId);
   if (!row) return null;
   await Promise.race([look(db, row), new Promise((resolve) => setTimeout(resolve, wait))]);
-  row = (await newest(db, serverId))!;
+  const rows = await recent(db, serverId);
+  row = rows[0];
+  const before = inGit(rows);
   const { steps, url, log, silent } = seenOf(row.id);
   return {
     id: row.id, app: row.app, action: row.action, version: row.version, askedAt: row.asked_at.toISOString(), finishedAt: row.finished_at?.toISOString() ?? null,
     result: row.result, failedStep: row.failed_step, steps, url, silent, log: row.result && row.result !== 'done' ? log : [],
     undo: wasSaved(row) || (row.result === 'done' && !switches(row.action)) ? inverse(row) : null,
     again: row.result !== 'done' && canRepeat(row), program: row.action === 'machine-add' ? (row.data as { name: string }).name : null,
+    standing: before && before !== row && wasSaved(before) ? { id: before.id, action: before.action, version: before.version, result: before.result, failedStep: before.failed_step, undo: inverse(before) } : null,
   };
 }
 

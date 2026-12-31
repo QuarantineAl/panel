@@ -6,7 +6,7 @@ const CHOICE = of('choice', { options: [{ value: '30s', title: '30 seconds' }, {
 
 test.each([
   [of('number', { min: '50', max: '1000' }), '50', null], [of('number', { min: '50' }), '49', 'The lowest is 50.'],
-  [of('number', { max: '1000' }), '1001', 'The highest is 1000.'], [of('number'), '-1.5', null], [of('number'), '1e3', 'This must be a number.'], [of('number'), '010', 'This must be a number.'],
+  [of('number', { max: '1000' }), '1001', 'The highest is 1000.'], [of('number'), '-1', null], [of('number'), '20.5', 'This must be a whole number.'], [of('number'), '1e3', 'This must be a whole number.'], [of('number'), '010', 'This must be a whole number.'],
   [of('size', { min: '512MB' }), '1GB', null], [of('size', { min: '512MB' }), '511MB', 'The lowest is 512MB.'], [of('size', { max: '1GB' }), '1025MB', 'The highest is 1GB.'],
   [of('size'), '1g', 'Write a size like 512MB or 2GB.'],
   [CHOICE, '0', null], [CHOICE, '*', 'This is not one of the choices.'],
