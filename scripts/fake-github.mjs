@@ -15,7 +15,7 @@ export async function startFakeGitHub() {
     return Boolean(signature) && createVerify('RSA-SHA256').update(`${head}.${body}`).verify(publicKey, signature, 'base64url')
       && JSON.parse(Buffer.from(body, 'base64url').toString()).exp * 1000 > Date.now();
   };
-  const NAMES = ['allow', 'write', 'deploy / deploy', 'save / save'];
+  const NAMES = ['allow', 'write', 'deploy / deploy', 'stop', 'save / save'];
 
   function start(run) {
     const from = run.jobs.findIndex(({ conclusion }) => conclusion !== 'success');
@@ -29,8 +29,10 @@ export async function startFakeGitHub() {
       Object.assign(job, { status: 'in_progress', runner_id: 1, started_at: new Date().toISOString() });
       setTimeout(() => {
         if (run.status === 'completed') return;
-        const bad = world.fail === job.step;
-        Object.assign(job, { status: 'completed', conclusion: job.step === 'save' && !world.unsaved ? 'skipped' : bad ? 'failure' : 'success' });
+        const { action, app } = run.inputs;
+        const skipped = (job.step === 'save' && !world.unsaved) || (job.step === 'stop' && !(action === 'off' && ['signoz', 'vpn'].includes(app)));
+        const bad = !skipped && world.fail === job.step;
+        Object.assign(job, { status: 'completed', conclusion: skipped ? 'skipped' : bad ? 'failure' : 'success' });
         if (bad) { for (const later of run.jobs.slice(at + 1)) Object.assign(later, { status: 'completed', conclusion: 'skipped' }); at = run.jobs.length; } else at += 1;
         next();
       }, world.stepMs);

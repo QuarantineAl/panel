@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- Turn SigNoz and the VPN on and off from the map. Turning one off has a step of its own that stops it; its data stays.
+- Before SigNoz goes on, the page shows whether the server has enough memory for it.
+- Fixed: a change that failed, and came with a later deploy after all, no longer shows as failed.
+- Needs platform 1.34.0, and one more input in your `change.yml`. See its [release notes](https://github.com/QuarantineAl/platform/blob/main/CHANGELOG.md).
+
 ## 0.4.1
 
 - Fixed: after a failed deploy the page showed clean-up steps and a general message. Now it shows the error that made it fail.

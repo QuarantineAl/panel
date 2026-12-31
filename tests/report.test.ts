@@ -17,6 +17,12 @@ test('refuses what it does not know or trust', () => {
   expect(reads(withComponent({ url: 'https://a.test' }))).toBe(true);
 });
 
+test('a newer server may say more about its changes and locks', () => {
+  expect(report().changes).toEqual([]);
+  expect(reportSchema.parse({ ...report(), changes: ['x; reboot'] }).changes).toEqual([]);
+  expect(reportSchema.parse({ ...report(), ...withComponent({ lock: 'new' }) }).components[0].lock).toBe('platform');
+});
+
 test('drops fields it does not know, cuts long text', () => {
   const parsed = reportSchema.parse({ ...report(), extra: 1, ...withComponent({ secret: 'x', title: 'a'.repeat(900) }) });
   expect(parsed).not.toHaveProperty('extra');

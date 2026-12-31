@@ -29,7 +29,8 @@ const component = z.object({
   always_on: z.boolean(),
   version: text,
   // Since platform 1.31.0. Why it can't be changed here; '' when it can.
-  lock: z.enum(['', 'always', 'platform', 'own', 'bucket']).catch('platform'),
+  // install: the VPN, before someone set it up on the server.
+  lock: z.enum(['', 'always', 'platform', 'own', 'bucket', 'install']).catch('platform'),
   default_version: text.default(''),
   start_note: text.default(''),
   url: z.union([z.literal(''), z.url({ protocol: /^https$/, hostname: z.regexes.domain }).max(500)]),
@@ -47,6 +48,7 @@ export const reportSchema = z.object({
   org_commit: text,
   access: z.enum(['view', 'people', 'manage']).catch('view'),
   operations: z.array(text).max(200).catch(['status']), // what this server can do for a panel
+  changes: z.array(z.uuid()).max(200).catch([]), // the panel's changes it has, since platform 1.34.0
   host: z.object({ memory_total: size, memory_available: size, disk_total: size, disk_available: size }),
   components: z.array(component).max(200),
 });

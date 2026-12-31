@@ -42,6 +42,8 @@ const COMPONENTS = [
   component([container()], { name: 'kuma', title: 'Kuma', version: '2.1', needs: ['garage'] }),
   component([container()], { name: 'garage', title: 'Garage', lock: 'bucket' }),
   component([container()], { name: 'shop', title: 'Shop', lock: 'own', version: 'dev' }),
+  component([container()], { name: 'signoz', title: 'SigNoz' }),
+  component([], { name: 'vpn', title: 'VPN', wanted: false, lock: 'install' }),
   component([container()], { name: 'postgres', title: 'Postgres', lock: 'always', always_on: true }),
 ];
 async function server(environment = 'dev', over: object = {}) {
@@ -86,6 +88,7 @@ test.each([
 });
 
 test.each([
+  ['locked', { app: 'vpn' }], ['changed', { action: 'off', app: 'vpn' }], ['locked', { action: 'version', app: 'signoz', version: '1' }],
   ['locked', { action: 'off', app: 'postgres' }], ['locked', { action: 'off', app: 'shop' }], ['locked', { action: 'off', app: 'garage' }], ['locked', { app: 'nothere' }],
   ['changed', { app: 'kuma' }], ['changed', { action: 'off' }], ['changed', { action: 'version', version: '1' }],
   ['bad_version', { version: 'a b' }], ['bad_version', { version: '$(id)' }], ['bad_version', { action: 'destroy' }], ['bad_version', { expect: 'main' }],
@@ -119,6 +122,48 @@ test('one change at a time on a server, and others are free', async () => {
   expect([a, b].filter((one) => 'id' in one)).toHaveLength(1);
   expect([a, b]).toContainEqual({ refused: 'busy' });
   expect(await change(await server('test'))).toHaveProperty('id');
+});
+
+test('SigNoz off: stopping it is a step of its own, and can be tried again', async () => {
+  const id = await server();
+  github.world.fail = 'stop';
+  await change(id, { action: 'off', app: 'signoz' });
+  const failed = await settled(id);
+  expect(failed.steps.map(({ name, state }) => `${name} ${state}`)).toEqual(['allow done', 'write done', 'deploy done', 'stop failed']);
+  expect(failed).toMatchObject({ result: 'failed', failedStep: 'stop', undo: { action: 'on', version: '' } });
+  github.world.fail = null;
+  expect(await repeatChange(db, asking(), id)).toEqual({});
+  expect(await settled(id)).toMatchObject({ result: 'done' });
+});
+
+test('SigNoz off, before GitHub lists that job: the step is there from the start', async () => {
+  const id = await server();
+  github.world.auto = false;
+  await change(id, { action: 'off', app: 'signoz' });
+  started()[0].jobs.splice(1);
+  expect((await newestChange(db, id))!.steps.map(({ name }) => name)).toEqual(['allow', 'write', 'deploy', 'stop']);
+});
+
+test('off in git and still running: it can be stopped', async () => {
+  const components = COMPONENTS.map((c) => (c.name === 'signoz' ? { ...c, wanted: false } : c));
+  expect(await change(await server('dev', { components }), { action: 'off', app: 'signoz' })).toHaveProperty('id');
+});
+
+test('the VPN goes off only with its name', async () => {
+  const id = await server('dev', { components: [component([], { name: 'vpn', title: 'VPN', interface_up: true })] });
+  expect(await change(id, { action: 'off', app: 'vpn' })).toEqual({ refused: 'typed' });
+  expect(await change(id, { action: 'off', app: 'vpn' }, 'vpn')).toHaveProperty('id');
+});
+
+test('a failed change that arrived later after all: the next one may go', async () => {
+  const id = await server();
+  github.world.fail = 'deploy';
+  const asked = await change(id, { action: 'version', app: 'kuma', version: '9' }) as { id: string };
+  await settled(id);
+  expect(await change(id)).toEqual({ refused: 'unfinished' });
+  const [row] = await db.query<any>('SELECT last_report AS report FROM servers WHERE id = $1', [id]);
+  await db.query('UPDATE servers SET last_report = $2 WHERE id = $1', [id, { ...row.report, changes: [asked.id] }]);
+  expect(await change(id)).toHaveProperty('id');
 });
 
 test('a failed deploy: its reason, undo, and try again from there', async () => {
@@ -260,7 +305,7 @@ test('a newer deploy took its place in the line', async () => {
   await change(id);
   const run = started()[0];
   Object.assign(run, { status: 'completed', conclusion: 'cancelled' });
-  run.jobs.forEach((job: any, i: number) => Object.assign(job, { status: 'completed', conclusion: ['success', 'success', 'cancelled', 'skipped'][i] }));
+  run.jobs.forEach((job: any, i: number) => Object.assign(job, { status: 'completed', conclusion: ['success', 'success', 'cancelled'][i] ?? 'skipped' }));
   // Or someone cancelled it on GitHub: it looks the same, so it can be undone.
   expect(await newestChange(db, id)).toMatchObject({ result: 'replaced', undo: { action: 'off' } });
 });

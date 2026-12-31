@@ -9,21 +9,27 @@ export function mustType(op: ChangeOp, args: { email?: string; open?: boolean },
   return null;
 }
 
+// Parts of the platform that can be switched. A deploy never stops them, so
+// turning one off has a step more. They have no version of their own.
+export const SWITCHES = ['signoz', 'vpn'];
+
 // On prod its name, because a deploy brings everything that is merged. And an
-// app's own name before the apps that use it lose it.
+// app's own name before the apps that use it lose it, or people the VPN.
 export function mustTypeForComponent(action: 'on' | 'off' | 'version', app: string, environment: string, used: boolean): string | null {
   if (environment === 'prod') return environment;
-  return action === 'off' && used ? app : null;
+  return action === 'off' && (used || app === 'vpn') ? app : null;
 }
 export const usedBy = <C extends Pick<Component, 'name' | 'needs'> & ({ wanted: boolean } | { state: string })>(app: string, all: C[]): C[] =>
   all.filter((one) => one.needs.includes(app) && ('wanted' in one ? one.wanted : one.state !== 'off'));
 
 // Whether a change that failed is still in git and not on the server. Then
-// the next deploy brings it, whatever that one is for.
+// the next deploy brings it, whatever that one is for. `has`: the changes
+// this server says it has.
 export function onlyInGit(
-  { action, version, failedStep, undo }: { action: 'on' | 'off' | 'version'; version: string; failedStep: string | null; undo: unknown },
+  { id, action, version, failedStep, undo }: { id: string; action: 'on' | 'off' | 'version'; version: string; failedStep: string | null; undo: unknown },
   c: { on: boolean } & Pick<Component, 'version' | 'default_version'>,
+  has: string[],
 ): boolean {
   const arrived = c.on === (action !== 'off') && (action === 'off' || c.version === version || (version === '' && c.version === c.default_version));
-  return undo !== null && failedStep !== 'save' && !arrived;
+  return undo !== null && failedStep !== 'save' && failedStep !== 'stop' && !arrived && !has.includes(id);
 }

@@ -13,7 +13,7 @@ const c = (over: object = {}) => ({
 }) as unknown as NodeView;
 const OFF = { state: 'off' };
 const server = (one: NodeView, over: object = {}) => ({
-  id: 'one', environment: 'dev', access: 'manage', operations: ['deploy.pending'], components: [one, c({ name: 'shop', title: 'Shop', needs: ['garage'] })], ...over,
+  id: 'one', environment: 'dev', access: 'manage', operations: ['deploy.pending'], changes: [], host: { memory_total: 8e9, memory_available: 1.4e9, disk_total: 1, disk_available: 1 }, components: [one, c({ name: 'shop', title: 'Shop', needs: ['garage'] })], ...over,
 }) as unknown as ServerState;
 const steps = (...states: Step['state'][]): Step[] => states.map((state, i) => ({ name: (['allow', 'write', 'deploy', 'save'] as const)[i], state, startedAt: null }));
 const change = (over: Partial<ChangeView> = {}): ChangeView => ({
@@ -150,6 +150,61 @@ test('secrets not saved: it is on, and says what is left', () => {
 test('GitHub does not answer while it runs', () => {
   show(c(OFF), { newest: change({ result: null, silent: true, steps: steps('done', 'done', 'running') }) });
   expect(text()).toContain('The change goes on without this page');
+});
+
+const SIGNOZ = { name: 'signoz', title: 'SigNoz', category: 'shared', default_version: '' };
+test('SigNoz on: warns when there is little memory', () => {
+  show(c({ ...SIGNOZ, ...OFF }));
+  expect(text()).toMatch(/needs about 1.2 GB of memory.*only 1.4 GB free.*Turn on/);
+  cleanup();
+  show(c({ ...SIGNOZ, ...OFF }), { on: { host: { memory_total: 16e9, memory_available: 6e9 } } });
+  expect(text()).not.toContain('only');
+});
+
+test('SigNoz off: says what is lost, and has no version', async () => {
+  show(c(SIGNOZ));
+  expect(screen.queryByRole('button', { name: 'Change version…' })).toBeNull();
+  await press('Turn off…');
+  expect(text()).toContain('its alerts are silent');
+  await press('Turn off on dev');
+  expect(actions.changeComponent).toHaveBeenCalledWith('one', { action: 'off', app: 'signoz', version: '', expect: '' }, '');
+});
+
+test('the VPN off: only with its name', async () => {
+  show(c({ name: 'vpn', title: 'VPN', default_version: '' }));
+  await press('Turn off…');
+  expect(text()).toContain('Nobody gets in through it');
+  expect(button('Turn off on dev').disabled).toBe(true);
+});
+
+test('a VPN that was never installed: the command', () => {
+  show(c({ name: 'vpn', title: 'VPN', ...OFF, lock: 'install' }));
+  expect(text()).toContain('quarantine vpn install');
+  expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
+});
+
+test('a server too old for the switches: the line in the manifest', () => {
+  show(c({ ...SIGNOZ, lock: 'platform' }));
+  expect(text()).toContain('observability');
+  expect(screen.queryByRole('button', { name: 'Turn off…' })).toBeNull();
+});
+
+test('SigNoz still runs after it was turned off', () => {
+  const failed = change({ app: 'signoz', action: 'off', failedStep: 'stop', undo: { action: 'on', version: '' }, steps: steps('done', 'done', 'done') });
+  show(c({ ...SIGNOZ, state: 'unexpected' }), { newest: failed });
+  expect(text()).toContain('It is off in git, and still runs on dev');
+  expect(button('Try again')).toBeTruthy();
+  cleanup();
+  show(c({ ...SIGNOZ, ...OFF }), { newest: failed });
+  expect(text()).not.toContain('still runs');
+  cleanup();
+  show(c({ ...SIGNOZ, state: 'unexpected' }));
+  expect(button('Stop it')).toBeTruthy();
+});
+
+test('a failed change that the server has by now: no old failure', () => {
+  show(c({ version: '9' }), { on: { changes: ['x'] }, newest: change({ action: 'version', version: '8', undo: { action: 'version', version: '1' } }) });
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
 });
 
 test('texts from outside are only text', () => {

@@ -32,13 +32,13 @@ export const SERVICES = Object.fromEntries(ALL.map((one) => [one[0], one[6]]));
 
 export function demoServer(environment, domain, off, access = 'view') {
   return {
-    schema: 1, environment, domain, core_version: '1.31.0', org_commit: '', org_title: '', access, operations: OPERATIONS,
+    schema: 1, environment, domain, core_version: '1.34.0', org_commit: '', changes: [], org_title: '', access, operations: OPERATIONS,
     host: { memory_total: 16.4e9, memory_available: 6.2e9, disk_total: 298e9, disk_available: 155e9 },
     components: ALL.map(([name, title, category, needs, subdomain, summary, services]) => {
       const wanted = !off.includes(name);
       return {
         name, title, summary, category, wanted, needs, services: wanted ? services : [], version: '',
-        lock: ['traefik', 'postgres', 'zitadel'].includes(name) ? 'always' : ['signoz', 'vpn', 'runner'].includes(name) ? 'platform' : category === 'apps' ? 'own' : name === 'garage' ? 'bucket' : '',
+        lock: ['traefik', 'postgres', 'zitadel'].includes(name) ? 'always' : name === 'runner' ? 'platform' : name === 'vpn' && !wanted ? 'install' : category === 'apps' ? 'own' : name === 'garage' ? 'bucket' : '',
         default_version: category === 'tools' ? '2.4.0' : '', start_note: name === 'portainer' ? 'Open it right after it starts: the first visitor chooses its admin password.' : '',
         always_on: ['traefik', 'postgres', 'zitadel'].includes(name),
         url: subdomain ? `https://${subdomain}.${domain}` : '',

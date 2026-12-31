@@ -23,6 +23,7 @@ export type ServerState = {
   coreVersion: string;
   access: Report['access']; // what the panel may do there
   operations: string[]; // what it can do
+  changes: string[]; // the panel's changes it has
   host: { memory_total: number; memory_available: number; disk_total: number; disk_available: number } | null;
   summary: { running: number; attention: number };
   components: NodeView[];
@@ -49,6 +50,7 @@ function serverState({ report, reportedAt, since, runnerLastUp, ...server }: Ser
     coreVersion: report?.core_version ?? '',
     access: report?.access ?? 'view',
     operations: report?.operations ?? [],
+    changes: report?.changes ?? [],
     host: report?.host ?? null,
     summary: report ? summarize(report, at, runnerLastUp) : { running: 0, attention: 0 },
     components: uniqueByName(report?.components ?? []).map((c) => ({

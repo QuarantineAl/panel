@@ -111,6 +111,23 @@ test('prod: shows what comes along, and wants its name', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('SigNoz off and on, and a VPN that is not installed', async ({ page }) => {
+  await open(page, 'signoz');
+  await press(page, 'Turn off…');
+  await expect(side(page)).toContainText('its alerts are silent');
+  await axe(page);
+  await press(page, 'Turn off on dev');
+  await expect(side(page).getByRole('heading', { name: 'Turned off' })).toBeVisible(SLOW);
+  await expect(page.locator('[data-node="signoz"]')).toHaveAttribute('data-s', 'off', SLOW);
+  await expect(side(page)).toContainText('about 1.2 GB of memory');
+  await press(page, 'Turn on');
+  await expect(side(page).getByRole('heading', { name: 'Turned on' })).toBeVisible(SLOW);
+  await page.locator('[data-node="vpn"]').click();
+  await expect(side(page)).toContainText('quarantine vpn install');
+  await axe(page);
+  expect(problems).toEqual([]);
+});
+
 test('waiting for a runner that is off: it can be stopped', async ({ page }) => {
   dev.github.auto = false;
   await open(page, 'notify');
