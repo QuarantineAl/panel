@@ -5,6 +5,7 @@
 - The side bar is a card of its own now. It always fits the screen and stays there while you scroll, and a form's buttons stay in sight.
 - On a phone it takes the whole screen.
 - Every page begins at the same place, and forms have even spacing.
+- Fixed: with the mouse over it, a red button's text could not be read.
 
 ## 0.8.0
 

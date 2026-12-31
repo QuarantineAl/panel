@@ -40,6 +40,7 @@ test('a program is added, gets a role, and is removed; the history has it all', 
   await expect(page.locator('[data-program="report-bot"]')).toContainText('portal:staff', SLOW);
   await side(page).getByRole('button', { name: 'Remove from dev…' }).click();
   await side(page).getByLabel(/^Type/).fill('report-bot');
+  await side(page).getByRole('button', { name: 'Remove from dev', exact: true }).hover(); // red, and still readable
   await axe(page);
   await side(page).getByRole('button', { name: 'Remove from dev', exact: true }).click();
   await expect(page.getByText('report-bot is removed from dev.')).toBeVisible(SLOW);
