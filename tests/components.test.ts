@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { Db } from '../lib/db.ts';
-import { followChanges, newestChange, repeatChange, requestComponent, stopChange } from '../lib/components.ts';
+import { followChanges, newestChange, repeatChange, requestComponent, settingsOf, stopChange } from '../lib/components.ts';
 import { finishConnect, finishInstall, startConnect } from '../lib/github.ts';
 import { closeOpenEntries, listHistory } from '../lib/history.ts';
+import { finish as answered, takeNext } from '../lib/operations.ts';
 import { createJoinCode, joinServer, recordReport } from '../lib/servers.ts';
 import { startFakeGitHub } from '../scripts/fake-github.mjs';
 import { ACCESS_TOKEN, CLIENT_ID, PROJECT_ID, ROLES, startFakeLogin } from '../scripts/fake-login.mjs';
@@ -346,4 +347,69 @@ test('GitHub does not answer: the page does not wait for it', async () => {
   const from = Date.now();
   expect(await newestChange(db, id, 100)).toMatchObject({ app: 'n8n' });
   expect(Date.now() - from).toBeLessThan(1_000);
+});
+
+const setting = (key: string, over: object = {}) => ({ key, title: `T ${key}`, help: '', type: 'number', default: '100', min: '50', max: '1000', options: [], restarts: true, value: null, ...over });
+// The server's agent: answers what is asked until the test ends.
+async function answering(id: string, settings: object[]) {
+  const stop = new AbortController();
+  onTestFinished(() => stop.abort());
+  void (async () => {
+    while (!stop.signal.aborted) {
+      const message = await takeNext(id, stop.signal);
+      if (message) await answered(db, id, message.id, { ok: true, result: { settings } });
+    }
+  })();
+}
+const SETS = { operations: [...OPS, 'settings.get'] };
+const set = (id: string, values: object, over: object = {}, typed?: string) => change(id, { action: 'set', app: 'postgres', data: { values }, ...over }, typed);
+
+test('settings: what is sent, the history with old and new, and undo', async () => {
+  const id = await server('dev', SETS);
+  await answering(id, [setting('MAX', { value: '150' }), setting('LIMIT')]);
+  expect(await settingsOf(db, id, 'postgres')).toMatchObject({ settings: [{ key: 'MAX', value: '150' }, { key: 'LIMIT' }] });
+  const values = { MAX: '300', LIMIT: '60' };
+  expect(await set(id, values)).toHaveProperty('id');
+  expect(started()[0].inputs).toMatchObject({ action: 'set', app: 'postgres', version: '', data: JSON.stringify({ values }) });
+  const back = { action: 'set', version: '', data: { values: { MAX: '150', LIMIT: null } } };
+  expect(await settled(id)).toMatchObject({ action: 'set', result: 'done', undo: back });
+  expect((await listHistory(db, { limit: 1 }))[0]).toMatchObject({
+    action: 'component.set', result: 'done', detail: { app: 'Postgres', settings: [{ title: 'T MAX', from: '150', to: '300' }, { title: 'T LIMIT', from: '100, the default', to: '60' }] },
+  });
+});
+
+test('settings that are refused before anything starts', async () => {
+  const id = await server('dev', SETS);
+  await answering(id, [setting('MAX', { value: '150' })]);
+  expect(await set(id, { MAX: '5000' })).toEqual({ refused: 'bad_value' });
+  expect(await set(id, { OTHER: '60' })).toEqual({ refused: 'locked' });
+  expect(await set(id, { MAX: '150' })).toEqual({ refused: 'changed' });
+  for (const wrong of [{}, { MAX: 5 }, { 'A-B': '1' }]) expect(await set(id, wrong)).toEqual({ refused: 'bad_version' });
+  expect(await set(id, { MAX: '60' }, { app: 'nothere' })).toEqual({ refused: 'locked' });
+  expect(started()).toEqual([]);
+  const old = await server('prod');
+  expect(await set(old, { MAX: '60' })).toEqual({ refused: 'settings_too_old' });
+});
+
+test('settings on prod want its name', async () => {
+  const id = await server('prod', SETS);
+  await answering(id, [setting('MAX')]);
+  expect(await set(id, { MAX: '60' }, { expect: 'a'.repeat(40) })).toEqual({ refused: 'typed' });
+  expect(await set(id, { MAX: '60' }, {}, 'prod')).toEqual({ refused: 'bad_request' });
+  expect(await set(id, { MAX: '60' }, { expect: 'a'.repeat(40) }, 'prod')).toHaveProperty('id');
+});
+
+test('settings that failed are in git: nothing else starts, but they can be put back', async () => {
+  const id = await server('dev', SETS);
+  await answering(id, [setting('MAX', { value: '150' })]);
+  github.world.fail = 'deploy';
+  await set(id, { MAX: '300' });
+  expect(await settled(id)).toMatchObject({ failedStep: 'deploy', undo: { data: { values: { MAX: '150' } } } });
+  expect(await change(id)).toEqual({ refused: 'unfinished' });
+  expect(await set(id, { MAX: '200' })).toEqual({ refused: 'unfinished' });
+  github.world.fail = null;
+  // The server still has the old value, so from there it looks like no change.
+  expect(await set(id, { MAX: '150' })).toHaveProperty('id');
+  await settled(id);
+  expect(await change(id)).toHaveProperty('id');
 });

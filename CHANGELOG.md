@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Settings: what an app or a part of the platform declares can be changed from the map, for example Postgres's connections or the name of your organization. The page checks each value, says who is interrupted, and can undo it.
+- The history shows the old and the new value.
+- Needs platform 1.35.0.
+
 ## 0.5.0
 
 - Turn SigNoz and the VPN on and off from the map. Turning one off has a step of its own that stops it; its data stays.

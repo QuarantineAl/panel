@@ -6,12 +6,22 @@ const APPS = [
   { app: 'panel', title: 'Panel', open: false, note: '', roles: [{ key: 'panel:admin', title: 'Administrator' }] },
   { app: 'vpn', title: 'VPN', open: false, note: 'Taking the role away does not remove devices already set up. Do that in the VPN\'s own page.', roles: [{ key: 'vpn:access', title: 'Connect' }] },
 ];
-export const OPERATIONS = ['status', 'deploy.pending', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set'];
+export const OPERATIONS = ['status', 'deploy.pending', 'settings.get', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set'];
 
 const PENDING = {
   base: '1'.repeat(40), head: '2'.repeat(40), more: false,
   commits: [{ sha: '2'.repeat(40), title: 'Run billing 3.4.0 on prod (#214)' }, { sha: '3'.repeat(40), title: 'Send the backup alerts to Telegram (#212)' }],
 };
+const setting = (key, title, type, over = {}) => ({ key, title, help: '', type, default: '', min: '', max: '', options: [], restarts: false, value: null, ...over });
+const demoSettings = () => ({
+  postgres: [
+    setting('POSTGRES_MAX_CONNECTIONS', 'Connections, all apps together', 'number', { default: '100', min: '50', max: '1000', restarts: true, value: '150', help: 'Each one needs some memory, so raise the memory limit too.' }),
+    setting('POSTGRES_APP_STATEMENT_TIMEOUT', 'Longest time for one query', 'choice', { default: '30s', options: [{ value: '30s', title: '30 seconds' }, { value: '5min', title: '5 minutes' }, { value: '0', title: 'No limit' }], help: 'After this it is stopped, so that it can\'t slow down the other apps.' }),
+    setting('POSTGRES_MEM_LIMIT', 'Memory limit', 'size', { default: '1GB', min: '512MB', max: '256GB', restarts: true, help: 'Above this it is stopped and starts again.' }),
+  ],
+  signoz: [setting('traefik_logs', 'Keep a line for every web request', 'switch', { default: 'false', help: 'Who opened which address, and when.' })],
+  billing: [setting('BILLING_FOOTER', 'Line at the end of each invoice', 'text', { help: 'For example your bank details.' })],
+});
 export function demoPeople() {
   let id = 0;
   const person = (name, email, over = {}) => ({
@@ -29,7 +39,7 @@ export function demoPeople() {
     person('Farid Haddad', 'farid@client.example', { team: false }),
     person('Greta Olsen', 'greta@client.example', { team: false, roles: [role('billing', 'access')] }),
   ];
-  return { people, apps: structuredClone(APPS), signup: { open: true, switchable: true }, mail: true, delay: 0, pending: PENDING, done: new Map(), asked: [], nextId: () => String(++id) };
+  return { people, apps: structuredClone(APPS), signup: { open: true, switchable: true }, mail: true, delay: 0, pending: PENDING, settings: demoSettings(), done: new Map(), asked: [], nextId: () => String(++id) };
 }
 
 const ok = (result = {}) => ({ ok: true, result });
@@ -45,6 +55,7 @@ export async function answerPeople(world, access, request) {
   }
   if (op === 'people.apps') return ok({ apps: world.apps });
   if (op === 'signup.get') return ok(world.signup);
+  if (op === 'settings.get') return ok({ settings: world.settings[args.app] ?? [] });
   if (op === 'deploy.pending') return world.pending ? ok(world.pending) : no('internal');
   if (access === 'view') return no('not_allowed');
   // Each change once: the same id gets the same reply.

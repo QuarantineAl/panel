@@ -98,7 +98,9 @@ export async function startDev({ port = 4400 } = {}) {
       if (conclusion !== 'success') return;
       const one = servers[inputs.environment].component(inputs.app);
       servers[inputs.environment].report.changes.push(inputs.change_id);
-      if (inputs.action === 'off') Object.assign(one, { wanted: false, services: [], containers: [] });
+      if (inputs.action === 'set') {
+        for (const [key, value] of Object.entries(JSON.parse(inputs.data).values)) servers[inputs.environment].world.settings[inputs.app].find((s) => s.key === key).value = value;
+      } else if (inputs.action === 'off') Object.assign(one, { wanted: false, services: [], containers: [] });
       else Object.assign(one, { wanted: true, version: inputs.version, services: SERVICES[one.name], containers: SERVICES[one.name].map((s) => container(s)) });
     };
     return { url: `http://localhost:${port}`, session, login, github: github.world, servers, stop };
