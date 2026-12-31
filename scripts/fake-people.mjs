@@ -6,7 +6,7 @@ const APPS = [
   { app: 'panel', title: 'Panel', open: false, note: '', roles: [{ key: 'panel:admin', title: 'Administrator' }] },
   { app: 'vpn', title: 'VPN', open: false, note: 'Taking the role away does not remove devices already set up. Do that in the VPN\'s own page.', roles: [{ key: 'vpn:access', title: 'Connect' }] },
 ];
-export const OPERATIONS = ['status', 'deploy.pending', 'settings.get', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set', 'machine.list', 'machine.grant', 'machine.revoke', 'machine.remove'];
+export const OPERATIONS = ['status', 'deploy.pending', 'settings.get', 'setup.get', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set', 'machine.list', 'machine.grant', 'machine.revoke', 'machine.remove'];
 
 const PENDING = {
   base: '1'.repeat(40), head: '2'.repeat(40), more: false,
@@ -33,6 +33,7 @@ const demoMachines = () => [
   { user_id: '902', name: 'old-import', locked: false, saved: false, roles: [] },
   { user_id: '903', name: 'quarantine-provisioner', locked: true, saved: false, roles: [] },
 ];
+const demoSetup = () => ({ fresh: false, git: 'saved', app: '', repository: 'QualiSoft/platform', email: true, backup: { state: 'on', last: '2026-12-31T02:00:00Z', public_key: '' }, job: null });
 export function demoPeople() {
   let id = 0;
   const person = (name, email, over = {}) => ({
@@ -50,7 +51,7 @@ export function demoPeople() {
     person('Farid Haddad', 'farid@client.example', { team: false }),
     person('Greta Olsen', 'greta@client.example', { team: false, roles: [role('billing', 'access')] }),
   ];
-  return { people, apps: structuredClone(APPS), signup: { open: true, switchable: true }, mail: true, delay: 0, pending: PENDING, settings: demoSettings(), secrets: demoSecrets(), recipient: '', notLoaded: false, machines: demoMachines(), done: new Map(), asked: [], nextId: () => String(++id) };
+  return { people, apps: structuredClone(APPS), signup: { open: true, switchable: true }, mail: true, delay: 0, setup: demoSetup(), pending: PENDING, settings: demoSettings(), secrets: demoSecrets(), recipient: '', notLoaded: false, machines: demoMachines(), done: new Map(), asked: [], nextId: () => String(++id) };
 }
 
 const ok = (result = {}) => ({ ok: true, result });
@@ -68,6 +69,7 @@ export async function answerPeople(world, access, request) {
   if (op === 'signup.get') return ok(world.signup);
   if (op === 'machine.list') return ok({ machines: world.machines, users: ['billing', 'portal'] });
   if (op === 'settings.get') return ok({ settings: world.settings[args.app] ?? [], secrets: (world.secrets[args.app] ?? []).map(({ value, ...one }) => ({ ...one, set: value !== '' })), recipient: world.recipient, problem: world.notLoaded ? 'not_loaded' : '' });
+  if (op === 'setup.get') return ok({ recipient: world.recipient, ...world.setup });
   if (op === 'deploy.pending') return world.pending ? ok(world.pending) : no('internal');
   if (access === 'view') return no('not_allowed');
   // Each change once: the same id gets the same reply.

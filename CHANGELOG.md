@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+
+- A server made with `quarantine setup` joins by itself, and the first page shows what is left to do: GitHub, email, backups and a second server. For now each one links to its guide.
+- Needs platform 1.38.0 for the list. Servers you already have don't show it.
+
 ## 0.8.1
 
 - The side bar is a card of its own now. It always fits the screen and stays there while you scroll, and a form's buttons stay in sight.

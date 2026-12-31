@@ -47,6 +47,16 @@ export const READS = {
       secrets: z.array(secretSchema).max(100).default([]), recipient: z.string().regex(/^(age1[0-9a-z]{58})?$/).default(''), problem: shown.default(''),
     }),
   },
+  // How far the first setup is. `fresh`: made with `quarantine setup`.
+  'setup.get': {
+    args: nothing,
+    result: z.object({
+      fresh: z.boolean(), git: z.enum(['local', 'app', 'connected', 'saved']), app: shown, repository: shown, email: z.boolean(),
+      backup: z.object({ state: z.enum(['off', 'waiting', 'on']), last: shown, public_key: shown }),
+      job: z.object({ name: shown, state: z.enum(['running', 'done', 'failed']), step: shown, error: z.string().max(500) }).nullable(),
+      recipient: z.string().regex(/^age1[0-9a-z]{58}$/),
+    }),
+  },
   // What a deploy would bring: merged, and not on this server yet.
   'deploy.pending': {
     args: nothing,

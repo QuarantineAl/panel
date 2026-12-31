@@ -21,7 +21,8 @@ WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=8080 HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
-COPY --chown=node:node start.mjs ./
+COPY --chown=node:node start.mjs join-code.ts ./
+COPY --chown=node:node lib/db.ts lib/history.ts lib/joinCode.ts ./lib/
 COPY --chown=node:node agent ./agent
 COPY --chown=node:node migrations ./migrations
 USER node
