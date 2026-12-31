@@ -197,6 +197,7 @@ test('fits a phone', async ({ browser }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   await node(page, 'billing').click();
   await expect(page.getByRole('button', { name: 'Close details' })).toBeFocused();
+  await expect.poll(async () => (await page.locator('aside').boundingBox())!.x).toBe(0);
   await page.keyboard.press('Tab');
   expect(await page.evaluate(() => !!document.activeElement!.closest('aside'))).toBe(true); // not behind it
   await page.keyboard.press('Escape');
