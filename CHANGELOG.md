@@ -3,6 +3,7 @@
 ## 0.8.0
 
 - New page Programs: accounts for programs that call an app by themselves. Add one, give and take its roles, and remove it. Its password goes straight into the encrypted secrets of the app that uses it; no page shows it.
+- Fixed: the word "finished" beside a container broke into pieces on a narrow panel.
 - Needs platform 1.37.0, and the level `manage`.
 
 ## 0.7.0
