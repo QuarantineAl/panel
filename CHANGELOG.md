@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- Fixed: after a failed deploy the page showed clean-up steps and a general message. Now it shows the error that made it fail.
+
 ## 0.4.0
 
 - Turn an app of the platform on or off from the map, or change its version. The page follows it step by step; when it fails it shows why, with Undo and Try again.

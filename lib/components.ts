@@ -152,6 +152,22 @@ function seenOf(id: string): Seen {
   return seen;
 }
 
+// The part of a failed job's log that says why: 30 lines, up to the error.
+// After it a deploy starts the old version again and sums up, and the job
+// cleans up.
+export function excerpt(log: string[]): string[] {
+  const failed = log.findIndex((line) => line.startsWith('##[error]'));
+  const step = failed < 0 ? log : log.slice(0, failed + 1);
+  const summary = step.findLastIndex((line) => line.includes('ERROR: '));
+  let end = step.length;
+  if (/ERROR: (deploy failed|core \S+ check failed)/.test(step[summary] ?? '')) {
+    const again = step.findIndex((line) => /WARN: start with core \S+ failed/.test(line));
+    const cause = step.slice(0, again < 0 ? summary : again).findLastIndex((line) => line.includes('ERROR: '));
+    if (cause >= 0) end = cause + 1;
+  }
+  return step.slice(Math.max(0, end - 30), end);
+}
+
 // Asks GitHub how it goes, and writes down when it ended.
 async function look(db: Db, row: Row): Promise<void> {
   const seen = seenOf(row.id);
@@ -175,7 +191,7 @@ async function look(db: Db, row: Row): Promise<void> {
       const { steps, jobOf } = stepsOf(now.jobs);
       Object.assign(seen, { steps, url: now.run.html_url, silent: false });
       const failed = [...jobOf].find(([, job]) => job.conclusion !== null && !['success', 'skipped'].includes(job.conclusion));
-      if (failed?.[1].conclusion === 'failure') seen.log = await readLog(db, failed[1].id).catch(() => []);
+      if (failed?.[1].conclusion === 'failure') seen.log = excerpt(await readLog(db, failed[1].id).catch(() => []));
       if (ended) return;
       if (now.run.status !== 'completed') {
         if (age > LOST_MS && row.result === null) await finish(db, row.id, 'unconfirmed', null);
@@ -221,7 +237,7 @@ export async function newestChange(db: Db, serverId: string, wait = 4_000): Prom
   const { steps, url, log, silent } = seenOf(row.id);
   return {
     id: row.id, app: row.app, action: row.action, version: row.version, askedAt: row.asked_at.toISOString(), finishedAt: row.finished_at?.toISOString() ?? null,
-    result: row.result, failedStep: row.failed_step, steps, url, silent, log: row.result && row.result !== 'done' ? log.slice(-30) : [],
+    result: row.result, failedStep: row.failed_step, steps, url, silent, log: row.result && row.result !== 'done' ? log : [],
     undo: wasSaved(row) ? inverse(row) : null,
   };
 }

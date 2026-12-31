@@ -262,7 +262,7 @@ function Ended({ change, env, now, server }: { change: ChangeView; env: string; 
       {failedStep === 'deploy' && result !== 'replaced' && <p>{env} runs what it ran before, but git has the change. Until you undo it or it works, the next deploy of {env} will try it again.</p>}
       {failedStep === 'save' && <p>It works on {env}, but its new passwords are not in git yet. Try again repeats only that.</p>}
       {(failedStep === 'allow' || failedStep === 'write') && !wasSaved(change) && <p>Nothing was changed.</p>}
-      {log.length > 0 && <details><summary>The end of its log</summary><pre tabIndex={0}>{log.join('\n')}</pre></details>}
+      {log.length > 0 && <details><summary>Its log, up to the error</summary><pre tabIndex={0}>{log.join('\n')}</pre></details>}
       <OnGitHub url={change.url} />
     </div>
   );
