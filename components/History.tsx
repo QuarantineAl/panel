@@ -26,6 +26,8 @@ function words({ action, target, server, detail }: HistoryEntry): [string, strin
     'component.off': [`Turned off ${detail.app}`, `Turn off ${detail.app}`],
     'component.version': [`Changed ${detail.app} to ${version}`, `Change ${detail.app} to ${version}`],
     'component.set': [`Changed the settings of ${detail.app}`, `Change the settings of ${detail.app}`],
+    'component.secret': [`Set the secret “${detail.secret}” of ${detail.app}`, `Set the secret “${detail.secret}” of ${detail.app}`],
+    'component.secret-undo': [`Put back the secret “${detail.secret}” of ${detail.app}`, `Put back the secret “${detail.secret}” of ${detail.app}`],
     'component.again': [`Tried ${detail.app} again`, `Try ${detail.app} again`],
     'github.create': ['Created the app on GitHub', 'Create the app on GitHub'],
     'github.connect': [`Connected GitHub to ${detail.app}`, `Connect GitHub to ${detail.app}`],

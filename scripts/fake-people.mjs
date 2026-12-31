@@ -12,6 +12,12 @@ const PENDING = {
   base: '1'.repeat(40), head: '2'.repeat(40), more: false,
   commits: [{ sha: '2'.repeat(40), title: 'Run billing 3.4.0 on prod (#214)' }, { sha: '3'.repeat(40), title: 'Send the backup alerts to Telegram (#212)' }],
 };
+const demoSecrets = () => ({
+  billing: [
+    { key: 'BILLING_PAYMENT_KEY', title: 'Payment key', help: 'From your payment provider, under Developers.', value: 'old' },
+    { key: 'BILLING_MAIL_PASSWORD', title: 'Mail password', help: '', value: '' },
+  ],
+});
 const setting = (key, title, type, over = {}) => ({ key, title, help: '', type, default: '', min: '', max: '', options: [], restarts: false, value: null, ...over });
 const demoSettings = () => ({
   postgres: [
@@ -39,7 +45,7 @@ export function demoPeople() {
     person('Farid Haddad', 'farid@client.example', { team: false }),
     person('Greta Olsen', 'greta@client.example', { team: false, roles: [role('billing', 'access')] }),
   ];
-  return { people, apps: structuredClone(APPS), signup: { open: true, switchable: true }, mail: true, delay: 0, pending: PENDING, settings: demoSettings(), done: new Map(), asked: [], nextId: () => String(++id) };
+  return { people, apps: structuredClone(APPS), signup: { open: true, switchable: true }, mail: true, delay: 0, pending: PENDING, settings: demoSettings(), secrets: demoSecrets(), recipient: '', notLoaded: false, done: new Map(), asked: [], nextId: () => String(++id) };
 }
 
 const ok = (result = {}) => ({ ok: true, result });
@@ -55,7 +61,7 @@ export async function answerPeople(world, access, request) {
   }
   if (op === 'people.apps') return ok({ apps: world.apps });
   if (op === 'signup.get') return ok(world.signup);
-  if (op === 'settings.get') return ok({ settings: world.settings[args.app] ?? [] });
+  if (op === 'settings.get') return ok({ settings: world.settings[args.app] ?? [], secrets: (world.secrets[args.app] ?? []).map(({ value, ...one }) => ({ ...one, set: value !== '' })), recipient: world.recipient, problem: world.notLoaded ? 'not_loaded' : '' });
   if (op === 'deploy.pending') return world.pending ? ok(world.pending) : no('internal');
   if (access === 'view') return no('not_allowed');
   // Each change once: the same id gets the same reply.

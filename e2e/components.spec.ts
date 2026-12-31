@@ -154,6 +154,33 @@ test('settings: a mistake is said at the field, the change is saved, and undone'
   expect(problems).toEqual([]);
 });
 
+test('a secret: typed, encrypted for the server, never shown, and put back', async ({ page }) => {
+  const sent: string[] = [];
+  page.on('request', (request) => sent.push(request.postData() ?? ''));
+  const stored = () => dev.servers.dev.world.secrets.billing[1].value;
+  await open(page, 'billing');
+  await expect(side(page).getByRole('listitem').filter({ hasText: 'Mail password' })).toContainText('Not set', SLOW);
+  await axe(page);
+  await press(page, 'Set Mail password');
+  const field = side(page).getByLabel('New value');
+  await field.fill('with \\\\n in it');
+  await expect(side(page)).toContainText('as a line break');
+  await axe(page);
+  await field.fill('hunter2 $x\n');
+  await press(page, 'Save on dev');
+  await expect(side(page).getByRole('heading', { name: 'Secret saved' })).toBeVisible(SLOW);
+  await expect(side(page).getByRole('listitem').filter({ hasText: 'Mail password' })).toContainText('Set, changed here', SLOW);
+  expect(stored()).toBe('hunter2 $x');
+  expect(sent.join()).not.toContain('hunter2');
+  expect(await page.content()).not.toContain('hunter2');
+  await axe(page);
+  await press(page, 'Undo');
+  await expect.poll(stored, SLOW).toBe('');
+  await page.getByRole('link', { name: 'History' }).click();
+  await expect(page.getByRole('listitem').first()).toContainText('Put back the secret “Mail password” of Billing');
+  expect(problems).toEqual([]);
+});
+
 test('waiting for a runner that is off: it can be stopped', async ({ page }) => {
   dev.github.auto = false;
   await open(page, 'notify');

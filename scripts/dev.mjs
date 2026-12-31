@@ -12,6 +12,7 @@ import { createJoinCode } from '../lib/servers.ts';
 import { container, demoServer, SERVICES } from './demo.mjs';
 import { startFakeGitHub } from './fake-github.mjs';
 import { startFakeHost } from './fake-host.mjs';
+import { open, RECIPIENT } from './fake-age.mjs';
 import { demoPeople } from './fake-people.mjs';
 import { ACCESS_TOKEN, CLIENT_ID, PROJECT_ID, startFakeLogin } from './fake-login.mjs';
 
@@ -83,7 +84,7 @@ export async function startDev({ port = 4400 } = {}) {
     for (const [name, domain, off, access] of [['prod', 'qualisoft.example', ['booking', 'notify', 'listmonk', 'searxng', 'portainer'], 'view'], ['dev', 'dev.qualisoft.example', ['vpn', 'portainer'], 'manage']]) {
       const folder = mkdtempSync(join(tmpdir(), 'panel-'));
       const report = demoServer(name, domain, off, access);
-      const world = demoPeople();
+      const world = Object.assign(demoPeople(), { recipient: RECIPIENT });
       const host = await startFakeHost(join(folder, 's'), 'ok', report, world);
       stops.push(() => host.close());
       const code = await createJoinCode(db, { id: 'dev', email: null }, new Date());
@@ -94,13 +95,20 @@ export async function startDev({ port = 4400 } = {}) {
       servers[name] = { report, world, startAgent, stopAgent: startAgent(), component: (n) => report.components.find((c) => c.name === n) };
     }
     // What a run that worked changes on its server.
-    github.world.onDone = ({ inputs, conclusion }) => {
+    const undone = new Map();
+    github.world.onDone = async ({ inputs, conclusion }) => {
       if (conclusion !== 'success') return;
       const one = servers[inputs.environment].component(inputs.app);
       servers[inputs.environment].report.changes.push(inputs.change_id);
       if (inputs.action === 'set') {
         for (const [key, value] of Object.entries(JSON.parse(inputs.data).values)) servers[inputs.environment].world.settings[inputs.app].find((s) => s.key === key).value = value;
-      } else if (inputs.action === 'off') Object.assign(one, { wanted: false, services: [], containers: [] });
+      } else if (inputs.action === 'secret') {
+        const { app, key, value } = await open(JSON.parse(inputs.data).sealed);
+        const secret = servers[inputs.environment].world.secrets[app].find((one) => one.key === key);
+        undone.set(inputs.change_id, () => { secret.value = secret.before; });
+        Object.assign(secret, { before: secret.value, value });
+      } else if (inputs.action === 'secret-undo') undone.get(JSON.parse(inputs.data).change)();
+      else if (inputs.action === 'off') Object.assign(one, { wanted: false, services: [], containers: [] });
       else Object.assign(one, { wanted: true, version: inputs.version, services: SERVICES[one.name], containers: SERVICES[one.name].map((s) => container(s)) });
     };
     return { url: `http://localhost:${port}`, session, login, github: github.world, servers, stop };

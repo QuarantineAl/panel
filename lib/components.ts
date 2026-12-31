@@ -8,18 +8,19 @@ import { cancelRun, connection, findRun, GitHubError, readLog, readRun, repeatRu
 import { addEntry } from './history.ts';
 import { confirmAdmin, verifyAdmin, type Admin, type Refusal } from './identity.ts';
 import { ask } from './operations.ts';
-import type { Pending } from './messages.ts';
+import type { Pending, Result } from './messages.ts';
 import type { Asking } from './people.ts';
 import type { Component } from './report.ts';
 import { listServers, type ServerView } from './servers.ts';
-import { mustTypeForComponent, onlyInGit, SWITCHES, usedBy, type Action, type Data } from './confirm.ts';
-import { misfit, shown, valuesSchema, type Setting } from './componentSettings.ts';
+import { mustTypeForComponent, onlyInGit, SWITCHES, switches, usedBy, type Action, type Data } from './confirm.ts';
+import { misfit, shown, valuesSchema, type Secret, type Setting, type Values } from './componentSettings.ts';
 
 const START_MS = 120_000; // until GitHub must know our run
 const RUNNER_MS = 15 * 60_000; // how long the server's check may wait
 const LOST_MS = 3 * 3600_000;
 const AGAIN_MS = 3_000; // GitHub is asked at most this often
 
+const key = z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/);
 const common = {
   app: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/),
   version: z.string().regex(/^([A-Za-z0-9_][A-Za-z0-9._-]{0,127})?$/),
@@ -28,6 +29,8 @@ const common = {
 const request = z.discriminatedUnion('action', [
   z.object({ ...common, action: z.enum(['on', 'off', 'version']), data: z.undefined().optional() }),
   z.object({ ...common, action: z.literal('set'), version: z.literal(''), data: z.object({ values: valuesSchema }) }),
+  z.object({ ...common, action: z.literal('secret'), version: z.literal(''), data: z.object({ key, sealed: z.string().max(60_000).regex(/^[A-Za-z0-9+/]+=*$/) }) }),
+  z.object({ ...common, action: z.literal('secret-undo'), version: z.literal(''), data: z.object({ key, change: z.uuid() }) }),
 ]);
 export type ComponentRequest = { action: Action; app: string; version: string; expect: string; data?: Data };
 export type AskedComponent = { id: string } | { refused: Refusal | string };
@@ -65,13 +68,13 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
   const { admin, server } = who;
   const { action, app, version, expect, data } = parsed.data;
   const component = server.report.components.find(({ name }) => name === app);
-  if (!component || (action !== 'set' && lockOf(component, action))) return { refused: 'locked' };
+  if (!component || (switches(action) && lockOf(component, action))) return { refused: 'locked' };
   // A failed deploy puts the server back, but git still has the change. So
   // undoing it looks, from the server alone, like nothing to do.
   const last = await newest(db, server.id);
   const undo = last && wasSaved(last) ? inverse(last) : null;
   const undoing = last?.app === app && undo?.action === action && undo.version === version && same(undo.data, data);
-  if (last && (last.app !== app || last.action === 'set' || action === 'set') && !undoing) {
+  if (last && (last.app !== app || !switches(last.action) || !switches(action)) && !undoing) {
     // Its deploy would bring the failed one along, and fail like it.
     const other = server.report.components.find(({ name }) => name === last.app);
     if (other && onlyInGit({ ...last, failedStep: last.failed_step, undo }, { ...other, on: other.wanted }, server.report.changes)) return { refused: 'unfinished' };
@@ -82,6 +85,13 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
     const now = await settingsChange(server, component, data.values, undoing);
     if ('refused' in now) return now;
     ({ before, detail } = now);
+  } else if (action === 'secret' || action === 'secret-undo') {
+    const now = await readSettings(server, app);
+    if ('refused' in now) return now;
+    const secret = now.secrets.find((one) => one.key === data.key);
+    if (!secret) return { refused: 'locked' };
+    if (now.problem && action === 'secret') return { refused: now.problem };
+    detail = { app: component.title, secret: secret.title };
   } else if (component.wanted === (action === 'on') && !(action === 'off' && leftRunning(component)) && !undoing) return { refused: 'changed' };
   const needed = mustTypeForComponent(action, app, server.environment, usedBy(app, server.report.components).length > 0);
   if (needed !== null && !(typeof typed === 'string' && typed.trim().toLowerCase() === needed)) return { refused: 'typed' };
@@ -94,7 +104,7 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
     const [row] = await query(
       `INSERT INTO component_changes (id, server_id, app, action, version, was_on, was_version, asked_at, data, before) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (server_id) WHERE result IS NULL DO NOTHING RETURNING id`,
-      [id, server.id, app, action, version, component.wanted, component.version, at, data ?? {}, before]);
+      [id, server.id, app, action, version, component.wanted, component.version, at, action === 'secret' ? { key: data.key } : data ?? {}, before]);
     if (row) await addEntry(query, { at, actor: admin, action: `component.${action}`, serverId: server.id, operationId: id, detail });
     return Boolean(row);
   });
@@ -118,16 +128,16 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
 }
 
 const same = (a: Data | undefined, b: Data | undefined) => {
-  const sorted = (one: Data | undefined) => JSON.stringify(Object.entries(one?.values ?? {}).sort(([x], [y]) => (x < y ? -1 : 1)));
+  const sorted = (one: Data | undefined) => JSON.stringify(Object.entries((one && 'values' in one ? one.values : one) ?? {}).sort(([x], [y]) => (x < y ? -1 : 1)));
   return sorted(a) === sorted(b);
 };
 
 // What the server has now, to undo it, and the words for the history.
-async function settingsChange(server: ServerView, component: Component, values: Data['values'], undoing: boolean): Promise<{ before: Data; detail: object } | { refused: string }> {
+async function settingsChange(server: ServerView, component: Component, values: Values, undoing: boolean): Promise<{ before: Data; detail: object } | { refused: string }> {
   const now = await readSettings(server, component.name);
   if ('refused' in now) return now;
   const of = new Map(now.settings.map((one): [string, Setting] => [one.key, one]));
-  const before: Data = { values: {} };
+  const before: { values: Values } = { values: {} };
   const settings = [];
   for (const [key, value] of Object.entries(values)) {
     const setting = of.get(key);
@@ -140,13 +150,23 @@ async function settingsChange(server: ServerView, component: Component, values: 
   return { before, detail: { app: component.title, settings } };
 }
 
-async function readSettings(server: ServerView | undefined, app: string): Promise<{ settings: Setting[] } | { refused: string }> {
+async function readSettings(server: ServerView | undefined, app: string): Promise<Result<'settings.get'> | { refused: string }> {
   if (!server?.reachable) return { refused: 'not_reachable' };
   if (!server.report?.operations.includes('settings.get')) return { refused: 'settings_too_old' };
   const now = await ask(server.id, 'settings.get', { app });
   return now.ok ? now.result : { refused: now.code };
 }
-export const settingsOf = async (db: Db, serverId: string, app: string) => readSettings(await byId(db, serverId), app);
+export type SettingsView = { settings: Setting[]; secrets: (Secret & { changedAt: string | null })[]; recipient: string; problem: string; now: number };
+export async function settingsOf(db: Db, serverId: string, app: string): Promise<SettingsView | { refused: string }> {
+  const read = await readSettings(await byId(db, serverId), app);
+  if ('refused' in read) return read;
+  const changes = await db.query<{ key: string; at: Date }>(
+    `SELECT data->>'key' AS key, max(finished_at) AS at FROM component_changes
+     WHERE server_id = $1 AND app = $2 AND action IN ('secret', 'secret-undo') AND result = 'done' GROUP BY 1`, [serverId, app]);
+  const at = new Map(changes.map((one) => [one.key, one.at.toISOString()]));
+  // `now`: a computer's own clock may be wrong, and a secret counts for 15 minutes.
+  return { ...read, secrets: read.secrets.map((one) => ({ ...one, changedAt: at.get(one.key) ?? null })), now: Date.now() };
+}
 
 async function finish(db: Db, id: string, result: string, step: string | null) {
   const at = new Date();
@@ -269,6 +289,7 @@ const newest = async (db: Db, serverId: string): Promise<Row | undefined> =>
 
 const inverse = (row: Row): ChangeView['undo'] =>
   row.action === 'set' ? { action: 'set', version: '', data: row.before as Data } :
+  !switches(row.action) ? { action: 'secret-undo', version: '', data: { key: (row.data as { key: string }).key, change: row.id } } :
   !row.was_on ? { action: 'off', version: '' } : row.action === 'off' ? { action: 'on', version: row.was_version } : { action: 'version', version: row.was_version };
 
 // Until "write" worked nothing changed, so there is nothing to undo. When it
@@ -287,7 +308,7 @@ export async function newestChange(db: Db, serverId: string, wait = 4_000): Prom
   return {
     id: row.id, app: row.app, action: row.action, version: row.version, askedAt: row.asked_at.toISOString(), finishedAt: row.finished_at?.toISOString() ?? null,
     result: row.result, failedStep: row.failed_step, steps, url, silent, log: row.result && row.result !== 'done' ? log : [],
-    undo: wasSaved(row) || (row.result === 'done' && row.action === 'set') ? inverse(row) : null,
+    undo: wasSaved(row) || (row.result === 'done' && !switches(row.action)) ? inverse(row) : null,
   };
 }
 

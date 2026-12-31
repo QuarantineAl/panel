@@ -277,7 +277,7 @@ nav a[aria-current] { color: var(--ink); background: var(--soft); }
 .ended { margin-bottom: 14px; }
 .ended h3 .mute { font-weight: 400; }
 .ended details { margin-bottom: 14px; } .ended summary { cursor: pointer; }
-.ended pre { margin: 8px 0 0; padding: 10px 12px; max-height: 260px; overflow: auto; border-radius: 8px; background: var(--soft); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.act pre { margin: 8px 0 0; padding: 10px 12px; max-height: 260px; overflow: auto; border-radius: 8px; background: var(--soft); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .along { display: grid; gap: 6px; margin-top: 8px; max-height: 220px; overflow: auto; font-size: 13px; overflow-wrap: anywhere; }
 .along code { color: var(--mute); }
 .add form.row { align-items: end; } .add form .field { margin-top: 4px; }
@@ -288,6 +288,12 @@ nav a[aria-current] { color: var(--ink); background: var(--soft); }
 .set div { display: flex; justify-content: space-between; gap: 16px; }
 .set dt { color: var(--mute); }
 .set dd { text-align: right; overflow-wrap: anywhere; }
-.setting { margin: 14px 0 16px; }
+.setting { margin: 0; }
 .setting label { display: block; margin-bottom: 6px; font-weight: 500; }
 .act .setting p { margin: 6px 0 0; font-size: 13px; }
+.secrets { display: grid; gap: 12px; }
+.secrets li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.secrets b { display: block; font-weight: 500; overflow-wrap: anywhere; } .secrets small { color: var(--mute); }
+.secrets + p { margin: 14px 0 8px; }
+.hidden-text { -webkit-text-security: disc; resize: vertical; }
+p.after code { overflow-wrap: anywhere; }

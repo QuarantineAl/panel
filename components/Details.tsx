@@ -49,7 +49,7 @@ export function Details({ server, current, now, onSelect, job, refresh, name }: 
       </dl>
       {c.state === 'off' && server.host && <Meter name={`Memory on ${server.environment}`} total={server.host.memory_total} free={server.host.memory_available} />}
       <ComponentChange server={server} current={current} now={now} c={c} job={job} refresh={refresh} onSelect={onSelect} />
-      {c.settings && <Settings key={c.name} server={server} current={current} c={c} job={job} refresh={refresh} />}
+      {c.settings && <Settings key={c.name} server={server} current={current} now={now} c={c} job={job} refresh={refresh} />}
     </div>
   );
 }

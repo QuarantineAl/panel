@@ -1,7 +1,7 @@
 // What the panel and a server say to each other about people. The other side
 // is `lib/panel.sh` in QuarantineAl/platform.
 import { z } from 'zod';
-import { settingSchema } from './componentSettings.ts';
+import { secretSchema, settingSchema } from './componentSettings.ts';
 
 // Shown on the page: no control characters, and not endless.
 const shown = z.string().transform((value) => value.replace(/\p{Cc}+/gu, ' ').slice(0, 300).toWellFormed());
@@ -35,7 +35,11 @@ export const READS = {
   // What a component declares, and what this server has now.
   'settings.get': {
     args: z.object({ app: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/) }),
-    result: z.object({ settings: z.array(settingSchema).max(100) }),
+    result: z.object({
+      settings: z.array(settingSchema).max(100),
+      // Never a value. `recipient` is the server's public key. Since platform 1.36.0.
+      secrets: z.array(secretSchema).max(100).default([]), recipient: z.string().regex(/^(age1[0-9a-z]{58})?$/).default(''), problem: shown.default(''),
+    }),
   },
   // What a deploy would bring: merged, and not on this server yet.
   'deploy.pending': {

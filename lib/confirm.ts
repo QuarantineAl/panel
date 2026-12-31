@@ -4,8 +4,11 @@ import type { ChangeOp } from './messages.ts';
 import type { Component } from './report.ts';
 import type { Values } from './componentSettings.ts';
 
-export type Action = 'on' | 'off' | 'version' | 'set';
-export type Data = { values: Values };
+export type Action = 'on' | 'off' | 'version' | 'set' | 'secret' | 'secret-undo';
+// Settings, a secret encrypted for the server, or the change to take back.
+export type Data = { values: Values } | { key: string; sealed: string } | { key: string; change: string };
+// The others change what an app gets, not whether it runs.
+export const switches = (action: Action): boolean => action === 'on' || action === 'off' || action === 'version';
 
 export function mustType(op: ChangeOp, args: { email?: string; open?: boolean }, environment: string): string | null {
   if (op === 'person.remove') return args.email ?? '';
@@ -35,7 +38,7 @@ export function onlyInGit(
   has: string[],
 ): boolean {
   if (result === 'done' || undo === null || failedStep === 'save' || failedStep === 'stop' || has.includes(id)) return false;
-  if (action === 'set') return true;
+  if (!switches(action)) return true;
   const arrived = c.on === (action !== 'off') && (action === 'off' || c.version === version || (version === '' && c.version === c.default_version));
   return !arrived;
 }

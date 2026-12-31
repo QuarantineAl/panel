@@ -14,6 +14,8 @@ export const settingSchema = z.object({
   value: text.nullable(), // null: the default
 });
 export type Setting = z.infer<typeof settingSchema>;
+export const secretSchema = z.object({ key: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/), title: text, help: text, set: z.boolean() });
+export type Secret = z.infer<typeof secretSchema>;
 // null takes a setting back to its default.
 export const valuesSchema = z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,99}$/), z.string().max(500).nullable())
   .refine((values) => Object.keys(values).length > 0 && Object.keys(values).length <= 30);

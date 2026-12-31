@@ -1,19 +1,21 @@
 'use client';
 import { useEffect, useId, useState } from 'react';
 import { changeComponent } from '../app/components/actions.ts';
+import type { SettingsView } from '../lib/components.ts';
 import { misfit, shown, type Setting, type Values } from '../lib/componentSettings.ts';
 import { mustTypeForComponent, usedBy } from '../lib/confirm.ts';
 import type { NodeView, ServerState } from '../lib/view.ts';
 import { blockedBy, WhatComesAlong } from './ComponentChange.tsx';
 import { Confirm } from './Confirm.tsx';
+import { Secrets } from './Secrets.tsx';
 import type { Job } from './useComponentChange.ts';
 import { whyComponent } from './why.tsx';
 
-type Props = { server: ServerState; current: boolean; c: NodeView; job: Job | null; refresh(): Promise<void> };
-type Read = { settings: Setting[] } | { refused: string };
+type Props = { server: ServerState; current: boolean; now: number; c: NodeView; job: Job | null; refresh(): Promise<void> };
+type Read = (SettingsView & { skew: number }) | { refused: string };
 
 // What a component's catalog entry lets people set, and a form to change it.
-export function Settings({ server, current, c, job, refresh }: Props) {
+export function Settings({ server, current, now, c, job, refresh }: Props) {
   const [read, setRead] = useState<Read | null>(null);
   const [editing, setEditing] = useState(false);
   const { id, environment: env } = server;
@@ -26,7 +28,10 @@ export function Settings({ server, current, c, job, refresh }: Props) {
       let answer: Read = { refused: 'no_answer' };
       try {
         const reply = await fetch(`/api/settings?${new URLSearchParams({ server: id, app: c.name })}`, { redirect: 'manual', signal: AbortSignal.timeout(25_000) });
-        if (reply.ok) answer = await reply.json() as Read;
+        if (reply.ok) {
+          const got = await reply.json() as SettingsView | { refused: string };
+          answer = 'refused' in got ? got : { ...got, skew: got.now - Date.now() };
+        }
       } catch { /* said below */ }
       if (!stopped) setRead(answer);
     })();
@@ -35,18 +40,23 @@ export function Settings({ server, current, c, job, refresh }: Props) {
 
   if (!read) return <section className="act"><h3>Settings</h3><p role="status">Reading them from {env}…</p></section>;
   if ('refused' in read) return <section className="act"><h3>Settings</h3><p className="why">They can&apos;t be read. {whyComponent(read.refused)}</p></section>;
-  if (!read.settings.length) return null;
   if (editing) return <Form server={server} c={c} settings={read.settings} refresh={refresh} onClose={() => setEditing(false)} />;
-  const may = server.access === 'manage' && job?.connected;
+  const may = server.access === 'manage' && Boolean(job?.connected);
+  const ready = current && blockedBy(server, job) === null;
   return (
-    <section className="act">
-      <h3>Settings</h3>
-      <dl className="set">
-        {read.settings.map((one) => <div key={one.key}><dt>{one.title}</dt><dd>{shown(one, one.value)}</dd></div>)}
-      </dl>
-      {may ? <button className="btn" disabled={!current || blockedBy(server, job) !== null} onClick={() => setEditing(true)}>Change settings…</button>
-        : job && <p>{job.connected ? <>To change them here, on the server as root: <code>quarantine panel access manage</code></> : <>To change them here, <a href="/servers#github">connect GitHub</a>.</>}</p>}
-    </section>
+    <>
+      {read.settings.length > 0 && (
+        <section className="act">
+          <h3>Settings</h3>
+          <dl className="set">
+            {read.settings.map((one) => <div key={one.key}><dt>{one.title}</dt><dd>{shown(one, one.value)}</dd></div>)}
+          </dl>
+          {may && <button className="btn" disabled={!ready} onClick={() => setEditing(true)}>Change settings…</button>}
+        </section>
+      )}
+      {read.secrets.length > 0 && <Secrets server={server} c={c} read={read} may={may} ready={ready} now={now} refresh={refresh} />}
+      {!may && job && <p className="mute after">{job.connected ? <>To change them here, on the server as root: <code>quarantine panel access manage</code></> : <>To change them here, <a href="/servers#github">connect GitHub</a>.</>}</p>}
+    </>
   );
 }
 
