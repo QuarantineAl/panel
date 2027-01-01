@@ -52,6 +52,21 @@ describe('the map', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(details.textContent).toContain('This server');
   });
+  test("GitHub's answer shows on the server it is about, and once", async () => {
+    const both = [server({ id: 'p', environment: 'prod' }), server()].map((one) => ({ ...one, report: { ...report(), access: 'manage' as const, operations: ['setup.get', 'github.create'] } }));
+    const setup = { git: 'local', app: '', repository: '', email: false, backup: { state: 'off', last: '', public_key: '' }, job: null, installUrl: null, panel: { state: 'none', repository: null, installUrl: null, possible: true }, save: null, mail: null, aside: [], recipient: '' };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.startsWith('/api/setup') ? { setup } : state(...both))));
+    history.replaceState(null, '', '/?server=dev&github=github_owner');
+    render(<Panel initial={state(...both)} org="Example" logo={null} wanted="dev" problem="github_owner" />);
+    await pass(0);
+    expect(screen.getByText(/another organization/)).toBeTruthy();
+    expect(location.search).toBe('?server=dev');
+    for (const name of ['prod', 'dev']) {
+      fireEvent.click(within(screen.getByRole('group', { name: 'Server' })).getByRole('button', { name: new RegExp(name) }));
+      await pass(0);
+      expect(screen.queryByText(/another organization/)).toBeNull();
+    }
+  });
   test('a component that is off shows how to turn it on', () => {
     show(state(server()));
     fireEvent.click(node(/^n8n/));
@@ -194,6 +209,19 @@ describe('servers page', () => {
     fireEvent.click(node(/^Show the command/));
     await pass(0);
     expect(screen.getByRole('alert').textContent).toContain(text);
+  });
+  test('a dev server that stopped while it joined can get another code', async () => {
+    const half = { ...DEV, reachable: false, lastSeenAt: null };
+    page([PROD, half]);
+    expect(address()).toBeTruthy();
+    cleanup();
+    actions.addServer.mockResolvedValue({ command: 'curl …', code: 'ABCD-EFGH-JKLM-NPQR' });
+    const { rerender } = page([PROD]);
+    fireEvent.click(node(/^Show the command/));
+    await pass(0);
+    rerender(<Servers github={NOT_YET} servers={[PROD, half] as never} now={NOW.toISOString()} panelUrl="https://panel.example.test" org="Example" logo={null} />);
+    expect(screen.queryByText('dev has joined')).toBeNull();
+    expect(node(/^Make a new code/)).toBeTruthy();
   });
   test('no second server to add: dev is there, or prod is not', () => {
     page([PROD, DEV]);

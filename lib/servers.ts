@@ -36,6 +36,8 @@ export async function joinServer(
          AND (environment IS NULL OR environment = $3) RETURNING created_by AS id, created_by_email AS email`, [hash(code), now, environment]);
     if (!used) return null;
     const token = randomBytes(32).toString('base64url');
+    // One that was removed starts again: what was set aside is forgotten.
+    await query('DELETE FROM setup_steps WHERE server_id IN (SELECT id FROM servers WHERE environment = $1 AND domain = $2 AND revoked_at IS NOT NULL)', [environment, domain]);
     // Joining again keeps the server and ends its old token.
     const [{ id }] = await query<{ id: string }>(
       `INSERT INTO servers (environment, domain, token_hash, joined_at) VALUES ($1, $2, $3, $4)

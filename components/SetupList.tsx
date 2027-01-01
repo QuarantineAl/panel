@@ -19,10 +19,13 @@ const GUIDE = 'https://github.com/QuarantineAl/platform/blob/main/docs/site/';
 const choosable = (c: NodeView) => (c.category === 'tools' || c.category === 'apps') && !c.always_on && c.lock !== 'platform';
 export type SetupState = ReturnType<typeof useSetup>;
 
+// The files are in git before the first deploy has worked.
+const deploying = ({ git, save }: FirstSetup) => git === 'saved' && save !== null && (save.result === null || save.again);
+
 // What is done, by what the server says. `apps`: one is enough, the map has the others.
 function doneOf(setup: FirstSetup, server: ServerState, servers: number): Record<string, boolean> {
   return {
-    github: setup.git === 'saved', email: setup.email, backups: setup.backup.state === 'on' && setup.backup.last !== '',
+    github: setup.git === 'saved' && !deploying(setup), email: setup.email, backups: setup.backup.state === 'on' && setup.backup.last !== '',
     apps: server.components.some((c) => choosable(c) && c.state !== 'off'), server: servers > 1,
   };
 }
@@ -67,8 +70,7 @@ export function SetupList({ server, servers, org, now, problem, state: { setup, 
         <Row name="Server" done>{server.domain}</Row>
         <Row name="GitHub" done={saved} guide={able ? undefined : 'cli/setup.md#after-setup'} action="Connect" onOpen={may && !connecting ? open('github') : undefined}
           below={connecting && <SetupGitHub server={server} setup={setup} now={now} problem={problem} refresh={refresh} />}>
-          {saved ? setup.repository : <>This server has the only copy of its settings. On GitHub they are safe, and a merge deploys.
-            {able && !manage && <> To connect it from here, on the server as root: <code>quarantine panel access manage</code></>}</>}
+          {saved ? setup.repository : <>This server has the only copy of its settings. On GitHub they are safe, and a merge deploys.</>}
         </Row>
         <Row name="Email" {...row('email')} guide={more ? undefined : 'guides/organizations/start.md#7-set-up-email-in-zitadel'} onOpen={more && manage && saved && !mailing ? open('email') : undefined}
           below={mailing ? <Email server={server} setup={setup} org={org} now={now} refresh={refresh} onClose={close} /> : done.email && more && manage && <TestMail server={server} />}>
@@ -85,10 +87,11 @@ export function SetupList({ server, servers, org, now, problem, state: { setup, 
         </Row>
         <Row name="Second server" {...row('server')} href="/servers">{done.server ? `${servers} servers.` : 'To try changes before everyone gets them.'}</Row>
       </ol>
-      {manage && (
+      {(manage || able) && (
         <div className="may">
-          <p>This panel may change everything on {server.environment}, so that you can set it up from here. When you are done, you can let it only look:</p>
-          <Command text="sudo quarantine panel access view" />
+          <p>{manage ? `This panel may change everything on ${server.environment}, so that you can set it up from here. When you are done, you can let it only look:`
+            : `This panel may not set up ${server.environment} now. To go on from here, allow it on the server:`}</p>
+          <Command text={`sudo quarantine panel access ${manage ? 'view' : 'manage'}`} />
         </div>
       )}
     </section>
@@ -136,11 +139,12 @@ function Row({ name, done = false, guide, href, action = 'Set up', onOpen, below
   );
 }
 
-const AGAIN_MS = 2_000;
+const AGAIN_MS = 2_000; // while something runs
+const IDLE_MS = 15_000; // another admin, or the server itself, may go on
 
 // Asked when the page opens and when you come back to it, for example from
-// GitHub, and again and again while something runs. No answer: no list, since
-// the map says what is wrong.
+// GitHub, and then again and again. Without an answer the last one stays, and
+// if there was none, no list: the map says what is wrong.
 export function useSetup(server: ServerState | undefined): { setup: FirstSetup | null; refresh(): Promise<void> } {
   const [setup, setSetup] = useState<{ of: string; is: FirstSetup | null } | null>(null);
   const id = server?.id;
@@ -150,12 +154,12 @@ export function useSetup(server: ServerState | undefined): { setup: FirstSetup |
     if (!can) return undefined;
     let over = false;
     let last = 0;
+    let running = false;
     let timer: ReturnType<typeof setTimeout>;
     async function read() {
       clearTimeout(timer);
       if (document.hidden) return;
       const mine = ++last;
-      let running = false;
       try {
         const reply = await fetch(`/api/setup?server=${id}`, { redirect: 'manual', signal: AbortSignal.timeout(25_000) });
         if (over || mine !== last) return;
@@ -163,10 +167,11 @@ export function useSetup(server: ServerState | undefined): { setup: FirstSetup |
           const is = (await reply.json()).setup as FirstSetup | null;
           if (over || mine !== last) return;
           setSetup({ of: id!, is });
-          running = is?.job?.state === 'running' || is?.save?.result === null || is?.mail?.result === null;
+          if (!is) return; // not a new server, and it never will be
+          running = is.job?.state === 'running' || is.save?.result === null || is.mail?.result === null;
         }
-      } catch { /* the next visit asks again */ }
-      if (running && !over && mine === last) timer = setTimeout(read, AGAIN_MS);
+      } catch { /* asked again below */ }
+      if (!over && mine === last) timer = setTimeout(read, running ? AGAIN_MS : IDLE_MS);
     }
     asking.current = read;
     void read();

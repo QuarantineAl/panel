@@ -3,7 +3,7 @@ import { LoaderCircle } from 'lucide-react';
 import { useState } from 'react';
 import { seal } from '../lib/seal.ts';
 import type { FirstSetup } from '../lib/setup.ts';
-import { storageAddress, type Storage } from '../lib/storage.ts';
+import { sftpProblems, storageAddress, type Storage } from '../lib/storage.ts';
 import type { ServerState } from '../lib/view.ts';
 import { Command } from './Copy.tsx';
 import { Field } from './Field.tsx';
@@ -29,6 +29,7 @@ export function Backups({ server, setup, now, refresh, onClose }: Props) {
   const running = job?.name === JOB && job.state === 'running';
   const waiting = busy !== null || running;
   const address = storageAddress({ kind, ...typed });
+  const sftp = sftpProblems(typed);
   const field = (name: keyof typeof typed) => ({ value: typed[name], onChange: (value: string) => setTyped((old) => ({ ...old, [name]: value })) });
 
   async function start(again: boolean) {
@@ -74,9 +75,9 @@ export function Backups({ server, setup, now, refresh, onClose }: Props) {
             <Field key="name" label="Name, if it asks for one" {...field('user')} />
             <Field key="password" label="Password" secret {...field('password')} problem={typed.user ? undefined : 'It needs the name too.'} /></>
         ) : (
-          <><Field key="host" label="Address" placeholder="backup.example.com" autoFocus {...field('address')} />
-            <Field key="user" label="User" placeholder="backup" {...field('user')} />
-            <Field key="folder" label="Folder" wide placeholder="/srv/backups/prod" {...field('folder')} /></>
+          <><Field key="host" label="Address" placeholder="backup.example.com" autoFocus {...field('address')} problem={sftp.address} />
+            <Field key="user" label="User" placeholder="backup" {...field('user')} problem={sftp.user} />
+            <Field key="folder" label="Folder" wide placeholder="/srv/backups/prod" {...field('folder')} problem={sftp.folder} /></>
         )}
       </div>
       {kind === 'rest' && typed.password && /^(rest:)?http:/.test(typed.address.trim()) && <p className="warn">Over http, the name and password can be read on the way. Use https, unless it is a private network.</p>}

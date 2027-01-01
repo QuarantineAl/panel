@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.12.1
+
+What one review of the whole first setup found.
+
+- Security: before the page sends you to install a server's app, it asks GitHub whether the app is private. A server that someone took over could name an app of theirs.
+- The list keeps asking after a lost answer, and stays on the page.
+- A first deploy that runs or failed no longer shows as done, and can be tried again there.
+- "Try again" looks first where the panel's app is installed now. An app that was deleted on GitHub can be disconnected right there.
+- Every form says why its button can't be pressed yet, and the list says how to go on when the panel may only look.
+- A dev server that stopped while it joined can get another code. One that was removed and set up again starts from nothing.
+- What GitHub answered shows on the server it is about, and once.
+
 ## 0.12.0
 
 - Add a dev server beside prod from the Servers page: type its address, and the page shows one command for the empty server and a code that works once, for an hour. The server shows up by itself, and its own list says what is left.

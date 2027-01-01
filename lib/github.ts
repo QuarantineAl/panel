@@ -86,6 +86,22 @@ export const startServerConnect = (db: Db, admin: Admin, organization: string, s
 });
 export const installUrl = (slug: string): string => `${githubSite()}/apps/${slug}/installations/new`;
 
+// Why nobody should be sent to install this app, or null. Our apps are private,
+// so GitHub shows them to nobody without a token. A server that someone took
+// over could name an app of theirs instead, which anyone can install.
+const fine = new Set<string>();
+export async function appProblem(slug: string): Promise<'foreign_app' | 'github_down' | null> {
+  if (fine.has(slug)) return null;
+  try {
+    await call('', 'GET', `/apps/${slug}`);
+    return 'foreign_app';
+  } catch (error) {
+    if ((error as GitHubError).status !== 404) return 'github_down';
+    fine.add(slug);
+    return null;
+  }
+}
+
 // What was asked with this state, once, and only to who asked it.
 export async function takeState(db: Db, admin: Admin, state: string, ofServer: boolean): Promise<{ organization: string; server_id: string | null } | undefined> {
   return (await db.query<{ organization: string; server_id: string | null }>(

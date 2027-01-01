@@ -16,14 +16,15 @@ const WHY: Record<NoServer | 'not_allowed', string> = {
 };
 
 // Only dev can be added here: see lib/secondServer.ts.
-type Props = { servers: { environment: string; domain: string }[] };
+type Props = { servers: { environment: string; domain: string; lastSeenAt: string | null }[] };
 export function AddServer({ servers }: Props) {
   const prod = servers.find(({ environment }) => environment === 'prod');
   const [typed, setTyped] = useState(prod ? `dev.${prod.domain}` : '');
   const [made, setMade] = useState<{ command: string; code: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const there = servers.some(({ environment }) => environment === 'dev');
+  // One that was never heard of stopped while it joined, and needs another code.
+  const there = servers.some(({ environment, lastSeenAt }) => environment === 'dev' && lastSeenAt !== null);
 
   async function ask(event?: FormEvent) {
     event?.preventDefault();

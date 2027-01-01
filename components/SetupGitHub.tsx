@@ -2,7 +2,7 @@
 import { Check, ExternalLink, LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { repeat } from '../app/components/actions.ts';
-import { checkGitHub, connectGitHub } from '../app/servers/actions.ts';
+import { checkGitHub, connectGitHub, disconnectGitHub } from '../app/servers/actions.ts';
 import { connectServer, saveFiles } from '../app/setup/actions.ts';
 import type { AppForm } from '../lib/github.ts';
 import type { FirstSetup } from '../lib/setup.ts';
@@ -38,7 +38,7 @@ export function SetupGitHub({ server, setup, now, problem: first, refresh }: Pro
   const shared = panel.state === 'ready' ? panel.repository : null;
   const organization = shared ? shared.split('/')[0] : typed.trim();
   const valid = ORGANIZATION.test(organization);
-  const connected = git === 'connected';
+  const connected = git === 'connected' || git === 'saved';
   const installing = git === 'app' && !over;
   const running = job?.name === 'github.connect' && job.state === 'running';
   const waiting = busy || asking !== null || running || sent;
@@ -62,8 +62,16 @@ export function SetupGitHub({ server, setup, now, problem: first, refresh }: Pro
   });
   const saving = () => run(async () => {
     const asked = await saveFiles(id);
-    return 'refused' in asked && asked.refused !== 'busy' ? asked.refused : null;
+    return 'refused' in asked ? asked.refused : null;
   });
+  // Where the panel's app is installed may be what was wrong.
+  const again = () => run(async () => {
+    const wrong = await checkGitHub();
+    if (wrong) return wrong;
+    const asked = await saveFiles(id);
+    return 'refused' in asked ? asked.refused : null;
+  });
+  const disconnect = () => run(async () => (await disconnectGitHub()).problem);
 
   // Once for each time the page is opened. Another open page may be first.
   const begun = useRef(false);
@@ -76,6 +84,9 @@ export function SetupGitHub({ server, setup, now, problem: first, refresh }: Pro
     void start.current();
   }, [ready]);
 
+  // Another open page was first, and its save shows here.
+  const shown = problem === 'busy' && save ? undefined : problem ?? setup.appProblem ?? undefined;
+  const gone = problem === 'github_refused' && panel.state !== 'none';
   const failed = job?.name === 'github.connect' && job.state === 'failed' && installing && !problem ? job.error : null;
   return (
     <div className="connect">
@@ -95,18 +106,19 @@ export function SetupGitHub({ server, setup, now, problem: first, refresh }: Pro
         </Step>
         <Step name="Connect this server" done={connected} now={!connected}
           action={connected || running ? null : installing ? (
-            <><a className={`btn ${failed ? '' : 'main'}`} href={setup.installUrl ?? undefined}>Install it on GitHub</a>
-              <button className={`btn ${failed ? 'main' : ''}`} disabled={waiting} onClick={check}>{failed ? 'Check again' : 'I installed it'}</button>
+            <>{setup.installUrl && <><a className={`btn ${failed ? '' : 'main'}`} href={setup.installUrl}>Install it on GitHub</a>
+              <button className={`btn ${failed ? 'main' : ''}`} disabled={waiting} onClick={check}>{failed ? 'Check again' : 'I installed it'}</button></>}
               <button className="btn quiet" disabled={waiting} onClick={() => { setOver(true); setProblem(undefined); }}>Start over</button></>
           ) : <button className="btn main" disabled={waiting || !valid} onClick={() => create(() => connectServer(id, organization))}>Connect {env}</button>}>
           {connected ? 'It reads the repository and runs its workflows.'
             : running ? <span role="status" className="doing"><LoaderCircle className="i" aria-hidden />{DOING[job.step] ?? 'Connecting'}…</span>
-            : installing ? `The app is created. Install it on ${shared ?? 'your platform repository'} only.`
+            : installing ? `The app is created. Install it on ${shared ?? 'your platform repository'} only. GitHub shows what it may do: read the code, and manage runners.`
             : 'GitHub creates an app that belongs to you. With it, this server can read that one repository. It can\'t write to it.'}
           {failed && <span className="why" role="alert">{failed[0].toUpperCase() + failed.slice(1)}.</span>}
         </Step>
         <Step name="Connect the panel" done={panel.state === 'ready'} now={connected}
-          action={shared || !connected || !panel.possible ? null : panel.state === 'created' ? (
+          action={gone ? <button className="btn" disabled={waiting} onClick={disconnect}>Disconnect it</button>
+            : shared || !connected || !panel.possible ? null : panel.state === 'created' ? (
             <><a className="btn main" href={panel.installUrl!}>Install it on GitHub</a>
               <button className="btn" disabled={waiting} onClick={() => run(checkGitHub)}>I installed it</button></>
           ) : <button className="btn main" disabled={waiting} onClick={() => create(() => connectGitHub(repository.split('/')[0]))}>Connect the panel</button>}>
@@ -115,14 +127,14 @@ export function SetupGitHub({ server, setup, now, problem: first, refresh }: Pro
             : 'One more app, so that changes you make here are saved on GitHub.'}
         </Step>
       </ol>
-      {problem && <p className="why" role="alert">{whyGitHub(problem)}</p>}
+      {shown && <p className="why" role="alert">{whyGitHub(shown)}</p>}
       {save && (
         <div className="act">
           {save.result === null ? <Progress change={save} env={env} now={now} /> : <Ended change={save} env={env} now={now} server={server} />}
         </div>
       )}
-      {connected && panel.state === 'ready' && (save ? save.result !== null && save.result !== 'done' : problem) && (
-        <div className="row"><button className="btn main" disabled={waiting} onClick={() => (save?.again ? run(async () => (await repeat(id)).refused) : saving())}>Try again</button></div>
+      {connected && panel.state === 'ready' && (save ? save.result !== null && save.result !== 'done' : shown) && (
+        <div className="row"><button className="btn main" disabled={waiting} onClick={() => (save?.again ? run(async () => (await repeat(id)).refused) : again())}>Try again</button></div>
       )}
       {form}
     </div>

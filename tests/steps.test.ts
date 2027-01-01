@@ -8,7 +8,7 @@ import { mailProblems, mailValues, type Mail } from '../lib/mail.ts';
 import { finish, takeNext } from '../lib/operations.ts';
 import { requestChange } from '../lib/people.ts';
 import { createJoinCode, joinServer, recordReport } from '../lib/servers.ts';
-import { firstSetup, setAside } from '../lib/setup.ts';
+import { firstSetup, setAside, type FirstSetup } from '../lib/setup.ts';
 import { storageAddress } from '../lib/storage.ts';
 import { startFakeGitHub } from '../scripts/fake-github.mjs';
 import { ACCESS_TOKEN, CLIENT_ID, PROJECT_ID, ROLES, startFakeLogin } from '../scripts/fake-login.mjs';
@@ -146,7 +146,7 @@ test('the address of the storage is passed on sealed, and kept nowhere', async (
 test('set aside, and taken up again; GitHub can not be', async () => {
   const id = await server();
   const agent = serve(id, { 'setup.get': { ok: true, result: SETUP } });
-  const aside = async () => (await firstSetup(db, id))!.aside;
+  const aside = async () => ((await firstSetup(db, id)) as FirstSetup).aside;
   expect(await aside()).toEqual([]);
   expect(await setAside(db, asking(), id, 'backups', true)).toEqual({});
   expect(await setAside(db, asking(), id, 'backups', true)).toEqual({}); // twice is fine

@@ -85,6 +85,7 @@ const WHY_GITHUB: Record<string, string> = {
   no_workflow: 'That repository has no change.yml on its main branch. Add it as the guide shows, then check again.',
   github_down: 'GitHub did not answer. Try again in a moment.',
   github_refused: 'GitHub refused. The app may be deleted there: disconnect it here, and connect again.',
+  foreign_app: 'This server names an app on GitHub that anyone can install. Its own app is private, so don\'t install that one. Start over. If it happens again, someone may have got into this server.',
   bad_name: 'That is not the name of a GitHub organization.',
   github_code: 'GitHub\'s answer could not be used. Start again: it works only once, and for an hour.',
   github_owner: 'The app was created in another organization. Delete it there, then start again in yours.',
@@ -104,6 +105,7 @@ const WHY_GITHUB: Record<string, string> = {
   bad_address: 'That is not the address of a storage that can be used.',
 };
 export function whyGitHub(code: string): ReactNode {
+  if (code === 'github_closed') return <>A new server can be connected only within a week after its setup, so that nobody else does it later. To allow it again, on the server: <code>sudo quarantine panel access manage</code></>;
   if (code === 'not_manage') return <>This server doesn&apos;t let the panel set it up. On the server, as root: <code>quarantine panel access manage</code></>;
   return Object.hasOwn(WHY_GITHUB, code) ? WHY_GITHUB[code] : whyComponent(code);
 }
