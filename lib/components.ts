@@ -103,13 +103,19 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
   // On prod, someone has seen the list of what comes along.
   if (server.environment === 'prod' && !expect) return { refused: 'bad_request' };
 
+  return begin(db, admin, server, component, { ...parsed.data, before, detail });
+}
+
+// Writes the change down, and asks GitHub to start it.
+type Begin = { action: Action; app: string; version: string; expect: string; data?: Data; before: object; detail: object };
+async function begin(db: Db, admin: Admin, server: ServerView, was: Pick<Component, 'wanted' | 'version'>, { action, app, version, expect, data, before, detail }: Begin): Promise<AskedComponent> {
   const id = randomUUID();
   const at = new Date();
   const started = await db.transaction(async (query) => {
     const [row] = await query(
       `INSERT INTO component_changes (id, server_id, app, action, version, was_on, was_version, asked_at, data, before) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (server_id) WHERE result IS NULL DO NOTHING RETURNING id`,
-      [id, server.id, app, action, version, component.wanted, component.version, at, action === 'secret' ? { key: data.key } : data ?? {}, before]);
+      [id, server.id, app, action, version, was.wanted, was.version, at, data && 'sealed' in data ? { key: data.key } : data ?? {}, before]);
     if (row) await addEntry(query, { at, actor: admin, action: `component.${action}`, serverId: server.id, operationId: id, detail });
     return Boolean(row);
   });
@@ -130,6 +136,18 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
     }
   }
   return { id };
+}
+
+// A new server's own files go to git. Only it knows whether they are there.
+export async function startFirstSave(db: Db, asking: Asking, serverId: unknown): Promise<AskedComponent> {
+  const who = await allowed(db, asking, serverId);
+  if ('refused' in who) return who;
+  const setup = await ask(who.server.id, 'setup.get', {});
+  if (!setup.ok) return { refused: setup.code };
+  if (!setup.result.fresh || setup.result.git !== 'connected') return { refused: 'changed' };
+  // Else it would go to one repository, and the server would read another.
+  if ((await connection(db)).repository?.toLowerCase() !== setup.result.repository.toLowerCase()) return { refused: 'other_repository' };
+  return begin(db, who.admin, who.server, { wanted: true, version: '' }, { action: 'first-save', app: 'panel', version: '', expect: '', before: {}, detail: {} });
 }
 
 const same = (a: Data | undefined, b: Data | undefined) => {
@@ -301,7 +319,7 @@ const newest = async (db: Db, serverId: string): Promise<Row | undefined> => (aw
 const inGit = (rows: Row[]) => rows.find((row) => row.result === null || row.result === 'done' || row.result === 'unconfirmed' || wasSaved(row));
 
 const inverse = (row: Row): ChangeView['undo'] =>
-  row.action === 'machine-add' ? null : // it is removed on its own page
+  row.action === 'machine-add' || row.action === 'first-save' ? null : // one is removed on its own page, the other only adds
   row.action === 'set' ? { action: 'set', version: '', data: row.before as Data } :
   !switches(row.action) ? { action: 'secret-undo', version: '', data: { key: (row.data as { key: string }).key, change: row.id } } :
   !row.was_on ? { action: 'off', version: '' } : row.action === 'off' ? { action: 'on', version: row.was_version } : { action: 'version', version: row.was_version };

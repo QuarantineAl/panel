@@ -11,5 +11,6 @@ export default async function Home(props?: PageProps) {
   const who = await verifyAdmin((await headers()).get('authorization'));
   if (typeof who === 'string') return <Door reason={who} />;
   const now = new Date();
-  return <Panel initial={stateView(await listServers(getDb(), now), now)} org={orgTitle()} logo={orgLogoUrl()} wanted={await wantedServer(props)} />;
+  const problem = (await props?.searchParams)?.github;
+  return <Panel initial={stateView(await listServers(getDb(), now), now)} org={orgTitle()} logo={orgLogoUrl()} wanted={await wantedServer(props)} problem={typeof problem === 'string' ? problem : undefined} />;
 }

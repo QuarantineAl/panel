@@ -6,7 +6,7 @@ const APPS = [
   { app: 'panel', title: 'Panel', open: false, note: '', roles: [{ key: 'panel:admin', title: 'Administrator' }] },
   { app: 'vpn', title: 'VPN', open: false, note: 'Taking the role away does not remove devices already set up. Do that in the VPN\'s own page.', roles: [{ key: 'vpn:access', title: 'Connect' }] },
 ];
-export const OPERATIONS = ['status', 'deploy.pending', 'settings.get', 'setup.get', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set', 'machine.list', 'machine.grant', 'machine.revoke', 'machine.remove'];
+export const OPERATIONS = ['status', 'deploy.pending', 'settings.get', 'setup.get', 'github.create', 'github.connect', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set', 'machine.list', 'machine.grant', 'machine.revoke', 'machine.remove'];
 
 const PENDING = {
   base: '1'.repeat(40), head: '2'.repeat(40), more: false,
@@ -51,7 +51,7 @@ export function demoPeople() {
     person('Farid Haddad', 'farid@client.example', { team: false }),
     person('Greta Olsen', 'greta@client.example', { team: false, roles: [role('billing', 'access')] }),
   ];
-  return { people, apps: structuredClone(APPS), signup: { open: true, switchable: true }, mail: true, delay: 0, setup: demoSetup(), pending: PENDING, settings: demoSettings(), secrets: demoSecrets(), recipient: '', notLoaded: false, machines: demoMachines(), done: new Map(), asked: [], nextId: () => String(++id) };
+  return { people, apps: structuredClone(APPS), signup: { open: true, switchable: true }, mail: true, delay: 0, environment: '', stepMs: 300, refuse: '', setup: demoSetup(), pending: PENDING, settings: demoSettings(), secrets: demoSecrets(), recipient: '', notLoaded: false, machines: demoMachines(), done: new Map(), asked: [], nextId: () => String(++id) };
 }
 
 const ok = (result = {}) => ({ ok: true, result });
@@ -82,7 +82,28 @@ export async function answerPeople(world, access, request) {
   return world.done.get(id);
 }
 
+// The steps of connecting, one each `stepMs`. `refuse` stops it at the second.
+function connectGitHub(world) {
+  const { setup } = world;
+  setup.job = { name: 'github.connect', state: 'running', step: 'app', error: '' };
+  const later = (work, steps) => setTimeout(work, steps * world.stepMs);
+  later(() => { setup.job = { ...setup.job, step: 'repository', ...(world.refuse && { state: 'failed', error: world.refuse }) }; }, 1);
+  if (world.refuse) return;
+  later(() => { setup.job = { ...setup.job, step: 'runners' }; }, 2);
+  later(() => { Object.assign(setup, { git: 'connected', repository: 'QualiSoft/platform', job: { ...setup.job, state: 'done', step: '' } }); }, 3);
+}
+
 function change(world, op, args) {
+  if (op === 'github.create') {
+    if (args.organization !== 'QualiSoft') return no('github_owner');
+    Object.assign(world.setup, { git: 'app', app: `server-${world.environment}-of-qualisoft` });
+    return ok({ slug: world.setup.app });
+  }
+  if (op === 'github.connect') {
+    if (world.setup.git !== 'app') return no('already_connected');
+    connectGitHub(world);
+    return ok({ job: 'github.connect' });
+  }
   if (op === 'signup.set') {
     if (!world.signup.switchable) return no('not_switchable');
     world.signup.open = args.open;

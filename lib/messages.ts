@@ -76,6 +76,9 @@ export const CHANGES = {
   'machine.revoke': { args: which.extend(role.shape), result: nothing },
   'machine.remove': { args: which, result: nothing },
   'signup.set': { args: z.object({ open: z.boolean() }), result: signup },
+  // The server's own app on GitHub. The code works once, and is never kept.
+  'github.create': { args: z.object({ organization: z.string(), code: z.string() }), result: z.object({ slug: z.string().regex(/^[a-z0-9-]{1,100}$/) }) },
+  'github.connect': { args: nothing, result: z.object({ job: shown }) },
 };
 export type ReadOp = keyof typeof READS;
 export type Pending = z.infer<(typeof READS)['deploy.pending']['result']>;

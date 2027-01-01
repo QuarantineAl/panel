@@ -62,31 +62,44 @@ const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 export const organizationName = z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/);
 
 // What the browser posts to GitHub, which then asks the person to create it.
-export async function startConnect(db: Db, admin: Admin, organization: string): Promise<{ action: string; manifest: string }> {
+export type AppForm = { action: string; manifest: string };
+async function appForm(db: Db, admin: Admin, organization: string, serverId: string | null, app: object): Promise<AppForm> {
   const state = randomBytes(24).toString('base64url');
   await db.query('DELETE FROM github_states WHERE expires_at < now()');
-  await db.query('INSERT INTO github_states (state_hash, admin, organization, expires_at) VALUES ($1, $2, $3, $4)', [hash(state), admin.id, organization, new Date(Date.now() + STATE_MS)]);
-  const manifest = {
-    name: `Panel of ${orgTitle()}`.slice(0, 34),
-    url: panelUrl(),
-    description: 'Lets the web panel start the workflow that changes components. It cannot write to the repository.',
-    hook_attributes: { url: `${panelUrl()}/healthz`, active: false },
-    redirect_url: `${panelUrl()}/github/created`,
-    setup_url: `${panelUrl()}/github/installed`,
-    public: false,
-    default_permissions: { actions: 'write', metadata: 'read' },
-    default_events: [],
-  };
+  await db.query('INSERT INTO github_states (state_hash, admin, organization, server_id, expires_at) VALUES ($1, $2, $3, $4, $5)', [hash(state), admin.id, organization, serverId, new Date(Date.now() + STATE_MS)]);
+  const manifest = { url: panelUrl(), hook_attributes: { url: `${panelUrl()}/healthz`, active: false }, public: false, default_events: [], ...app };
   return { action: `${githubSite()}/organizations/${organization}/settings/apps/new?state=${state}`, manifest: JSON.stringify(manifest) };
 }
+export const startConnect = (db: Db, admin: Admin, organization: string): Promise<AppForm> => appForm(db, admin, organization, null, {
+  name: `Panel of ${orgTitle()}`.slice(0, 34),
+  description: 'Lets the web panel start the workflow that changes components. It cannot write to the repository.',
+  redirect_url: `${panelUrl()}/github/created`,
+  setup_url: `${panelUrl()}/github/installed`,
+  default_permissions: { actions: 'write', metadata: 'read' },
+});
+export const startServerConnect = (db: Db, admin: Admin, organization: string, server: { id: string; environment: string }): Promise<AppForm> => appForm(db, admin, organization, server.id, {
+  name: `Server ${server.environment} of ${orgTitle()}`.slice(0, 34),
+  description: 'Lets one server read the platform repository and run its workflows. It cannot write to the repository.',
+  redirect_url: `${panelUrl()}/github/server/created`,
+  setup_url: `${panelUrl()}/github/server/${server.id}/installed`,
+  default_permissions: { contents: 'read', metadata: 'read', organization_self_hosted_runners: 'write' },
+});
+export const installUrl = (slug: string): string => `${githubSite()}/apps/${slug}/installations/new`;
+
+// What was asked with this state, once, and only to who asked it.
+export async function takeState(db: Db, admin: Admin, state: string, ofServer: boolean): Promise<{ organization: string; server_id: string | null } | undefined> {
+  return (await db.query<{ organization: string; server_id: string | null }>(
+    `DELETE FROM github_states WHERE state_hash = $1 AND admin = $2 AND expires_at > now() AND (server_id IS NOT NULL) = $3 RETURNING organization, server_id`,
+    [hash(state), admin.id, ofServer]))[0];
+}
+export const isCode = (code: string): boolean => /^[A-Za-z0-9_-]{1,100}$/.test(code);
 
 const created = z.object({ id: z.number().int(), slug: z.string().regex(/^[a-z0-9-]{1,100}$/), pem: z.string().max(10_000), owner: z.object({ login: z.string() }) });
 
 // GitHub sends the person back with a code. The answer is where they install it.
 export async function finishConnect(db: Db, admin: Admin, code: string, state: string): Promise<string | null> {
-  const [asked] = await db.query<{ organization: string }>(
-    'DELETE FROM github_states WHERE state_hash = $1 AND admin = $2 AND expires_at > now() RETURNING organization', [hash(state), admin.id]);
-  if (!asked || !/^[A-Za-z0-9_-]{1,100}$/.test(code)) return null;
+  const asked = await takeState(db, admin, state, false);
+  if (!asked || !isCode(code)) return null;
   const app = created.parse(await (await call('', 'POST', `/app-manifests/${code}/conversions`)).json());
   if (app.owner.login.toLowerCase() !== asked.organization.toLowerCase()) return null;
   await db.transaction(async (query) => {
@@ -95,7 +108,7 @@ export async function finishConnect(db: Db, admin: Admin, code: string, state: s
     await addEntry(query, { at: new Date(), actor: admin, action: 'github.create', detail: { app: app.slug } });
   });
   forget();
-  return `${githubSite()}/apps/${app.slug}/installations/new`;
+  return installUrl(app.slug);
 }
 
 export type ConnectProblem = GitHubProblem | 'not_created' | 'not_installed' | 'many_repositories' | 'wrong_rights' | 'no_workflow';
@@ -146,7 +159,7 @@ export async function connection(db: Db): Promise<Connection> {
   return {
     state: !row ? 'none' : row.repository && row.installation_id ? 'ready' : 'created',
     repository: row?.repository ?? null,
-    installUrl: row ? `${githubSite()}/apps/${row.slug}/installations/new` : null,
+    installUrl: row ? installUrl(row.slug) : null,
     possible: hasVault(),
   };
 }
