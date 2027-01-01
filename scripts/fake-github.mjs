@@ -8,7 +8,7 @@ export async function startFakeGitHub() {
   /** @type {any} */
   const world = {
     owner: 'QualiSoft', repositories: ['QualiSoft/platform'], permissions: { actions: 'write', metadata: 'read' }, installed: true, workflow: true,
-    down: false, runs: new Map(), asked: [], fail: null, error: 'ERROR: the check failed', unsaved: false, stepMs: 0, onDone: null, tokens: new Set(), codes: new Set(['good-code']),
+    setups: {}, down: false, runs: new Map(), asked: [], fail: null, error: 'ERROR: the check failed', unsaved: false, stepMs: 0, onDone: null, tokens: new Set(), codes: new Set(['good-code']),
   };
   const app = (header) => {
     const [head, body, signature] = (header ?? '').replace('Bearer ', '').split('.');
@@ -48,11 +48,12 @@ export async function startFakeGitHub() {
     const back = (to) => response.writeHead(303, { location: to }).end();
     if (path.startsWith('/organizations/')) {
       const manifest = JSON.parse(new URLSearchParams(text).get('manifest'));
-      Object.assign(world, { manifest, setup: manifest.setup_url });
+      world.manifest = manifest;
+      world.setups[manifest.name.toLowerCase().replaceAll(' ', '-')] = manifest.setup_url;
       world.codes.add('good-code');
       return back(`${manifest.redirect_url}?code=good-code&state=${new URL(path, 'http://x').searchParams.get('state')}`);
     }
-    if (path.startsWith('/apps/')) return back(`${world.setup}?installation_id=5&setup_action=install`);
+    if (path.startsWith('/apps/')) return back(`${world.setups[path.split('/')[2]]}?installation_id=5&setup_action=install`);
     const body = text.startsWith('{') ? JSON.parse(text) : undefined;
     const send = (status, data) => response.writeHead(status, { 'content-type': 'application/json' }).end(data === undefined ? '' : JSON.stringify(data));
     world.asked.push(`${request.method} ${path}`);

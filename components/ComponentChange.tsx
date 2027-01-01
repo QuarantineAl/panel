@@ -247,6 +247,7 @@ const DOING: Record<Action, [string, string, string]> = {
   set: ['Changing the settings', 'Settings changed', 'Settings not changed'],
   secret: ['Saving the secret', 'Secret saved', 'Secret not saved'],
   'machine-add': ['Adding the program', 'Program added', 'Program not added'],
+  'first-save': ['Saving the files of this server', 'Files saved', 'Files not saved'],
   'secret-undo': ['Putting the secret back', 'Secret put back', 'Secret not put back'],
 };
 export const doing = ({ action }: ChangeView) => DOING[action][0];
@@ -316,7 +317,7 @@ export function Ended({ change, env, now, server }: { change: ChangeView; env: s
       {said ? <p className="why" role="alert">{said}</p> : result !== 'failed' && <p className={result === 'replaced' ? '' : 'why'} role="alert">{whyComponent(result!)}</p>}
       <Steps steps={change.steps} env={env} now={now} />
       {failedStep === 'write' && wasSaved(change) && <p>It may be in git already. Undo it to be sure.</p>}
-      {failedStep === 'deploy' && result !== 'replaced' && <p>{env} runs what it ran before, but git has the change. Until {action === 'machine-add' ? '' : 'you undo it or '}it works, the next deploy of {env} will try it again.</p>}
+      {failedStep === 'deploy' && result !== 'replaced' && <p>{env} runs what it ran before, but git has the change. Until {change.undo && 'you undo it or '}it works, the next deploy of {env} will try it again.</p>}
       {failedStep === 'stop' && <p>It is off in git, and still runs on {env}. Try again repeats only that step.</p>}
       {failedStep === 'save' && <p>It works on {env}, but its new passwords are not in git yet. Try again repeats only that.</p>}
       {action === 'machine-add' && failedStep === 'write' && <p>The account is there, but its password is not saved. Try again, or remove it under Programs.</p>}

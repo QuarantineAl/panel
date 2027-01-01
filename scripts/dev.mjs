@@ -84,7 +84,7 @@ export async function startDev({ port = 4400 } = {}) {
     for (const [name, domain, off, access] of [['prod', 'qualisoft.example', ['booking', 'notify', 'listmonk', 'searxng', 'portainer'], 'view'], ['dev', 'dev.qualisoft.example', ['vpn', 'portainer'], 'manage']]) {
       const folder = mkdtempSync(join(tmpdir(), 'panel-'));
       const report = demoServer(name, domain, off, access);
-      const world = Object.assign(demoPeople(), { recipient: RECIPIENT });
+      const world = Object.assign(demoPeople(), { recipient: RECIPIENT, environment: name });
       const host = await startFakeHost(join(folder, 's'), 'ok', report, world);
       stops.push(() => host.close());
       const code = await createJoinCode(db, { id: 'dev', email: null }, new Date());
@@ -98,6 +98,7 @@ export async function startDev({ port = 4400 } = {}) {
     const undone = new Map();
     github.world.onDone = async ({ inputs, conclusion }) => {
       if (conclusion !== 'success') return;
+      if (inputs.action === 'first-save') { servers[inputs.environment].world.setup.git = 'saved'; return; }
       const one = servers[inputs.environment].component(inputs.app);
       servers[inputs.environment].report.changes.push(inputs.change_id);
       if (inputs.action === 'set') {

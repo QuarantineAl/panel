@@ -74,3 +74,24 @@ export function whyProgram(code: string): ReactNode {
   if (code === 'not_allowed') return <>This server doesn&apos;t let the panel change programs. On the server, as root: <code>quarantine panel access manage</code></>;
   return Object.hasOwn(WHY_PROGRAM, code) ? WHY_PROGRAM[code] : why(code);
 }
+
+// And for connecting GitHub.
+const WHY_GITHUB: Record<string, string> = {
+  not_created: 'GitHub did not finish creating the app. Start again.',
+  not_installed: 'The app is not installed yet. Install it on your platform repository.',
+  many_repositories: 'The app is installed on more than one repository. On GitHub, choose only your platform repository, then check again.',
+  wrong_rights: 'The app may do more, or less, than it should. On GitHub, leave only "Actions: read and write", then check again.',
+  no_workflow: 'That repository has no change.yml on its main branch. Add it as the guide shows, then check again.',
+  github_down: 'GitHub did not answer. Try again in a moment.',
+  github_refused: 'GitHub refused. The app may be deleted there: disconnect it here, and connect again.',
+  bad_name: 'That is not the name of a GitHub organization.',
+  github_code: 'GitHub\'s answer could not be used. Start again: it works only once, and for an hour.',
+  github_owner: 'The app was created in another organization. Delete it there, then start again in yours.',
+  already_connected: 'This server is already connected to a repository.',
+  other_repository: 'The panel\'s app is installed on another repository than this server\'s. On GitHub, choose this server\'s repository only, then try again.',
+  not_allowed: 'You are not a panel admin any more, or your session ended. Reload the page.',
+};
+export function whyGitHub(code: string): ReactNode {
+  if (code === 'not_manage') return <>This server doesn&apos;t let the panel set it up. On the server, as root: <code>quarantine panel access manage</code></>;
+  return Object.hasOwn(WHY_GITHUB, code) ? WHY_GITHUB[code] : whyComponent(code);
+}

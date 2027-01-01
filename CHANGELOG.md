@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0
+
+- Connect a new server to GitHub from the first page, in three steps: create the repository, connect the server, connect the panel. Then the server's files are saved there by themselves. When a step stops, the page says why, and it goes on where it was after a closed browser.
+- The server gets its own app on GitHub. The panel passes on the code for it and never sees its key.
+- Only for servers made with `quarantine setup`. The repository that yours is made from is not public yet.
+- Needs platform 1.39.0.
+
 ## 0.9.0
 
 - A server made with `quarantine setup` joins by itself, and the first page shows what is left to do: GitHub, email, backups and a second server. For now each one links to its guide.

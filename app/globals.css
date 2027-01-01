@@ -179,6 +179,14 @@ aside{min-width:0}.below{display:none}
 .setup .grow{flex:1;min-width:0}.setup b{font-weight:600}.setup small{display:block;font-size:13px;color:var(--mute);overflow-wrap:anywhere}
 .setup .mark{display:grid;place-items:center;width:22px;height:22px;flex:none;border-radius:50%;border:1.5px solid var(--field)}
 .setup .done .mark{border-color:transparent;background:var(--success-soft);color:var(--success)}.setup .mark .i{width:14px;height:14px;stroke-width:2.5}
+.setup li:has(> .connect){flex-wrap:wrap}.setup .connect{flex-basis:100%;margin:4px 0 8px;padding:16px 20px;border-radius:12px;background:var(--canvas);border:1px solid var(--line)}
+.setup .connect li{align-items:flex-start;padding:14px 0}.setup .connect .row{margin-top:12px}.setup .connect .row:empty{display:none}
+.setup .who{max-width:420px;margin-bottom:6px}.setup .who label{font-weight:600}.setup .who .field{margin:6px 0;font-weight:400}
+.setup .connect .steps li{min-height:0;padding:0;border:0;align-items:center}
+.setup .connect a:not(.btn){color:var(--accent);text-underline-offset:3px}
+.setup .later b{color:var(--mute);font-weight:500}.setup small .why{display:block;margin-top:8px}
+.setup .doing{display:inline-flex;align-items:center;gap:8px;color:var(--ink)}.setup .doing .i{color:var(--accent);animation:turn 1.1s linear infinite}
+.setup .connect .act{margin-top:6px;padding-top:16px}
 .setup .may{padding:14px 0 12px;border-top:1px solid var(--line)}.setup .may p{color:var(--mute);max-width:70ch}.setup .may .cli{margin-top:10px;max-width:520px}
 
 /* table */

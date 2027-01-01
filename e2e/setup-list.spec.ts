@@ -29,3 +29,51 @@ test('a new server says what is left to do; the others do not', async ({ page })
   await expect(page.locator('[data-node="postgres"]')).toBeVisible({ timeout: 20_000 });
   await expect(list).toHaveCount(0);
 });
+
+test('connecting GitHub, from nothing to the first save', async ({ page }) => {
+  const { world, report } = dev.servers.prod;
+  const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/connect-${name}.png`, fullPage: true }); };
+  report.access = 'manage';
+  Object.assign(world.setup, { fresh: true, git: 'local', app: '', repository: '', job: null });
+  world.stepMs = 1_500;
+  dev.github.stepMs = 800;
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`${dev.url}/?server=prod`);
+  await page.getByRole('button', { name: 'Connect GitHub' }).click({ timeout: 20_000 });
+  await page.getByLabel('Your organization on GitHub').fill('QualiSoft');
+  await expect(page.getByRole('link', { name: 'Create it on GitHub' })).toHaveAttribute('href', /template_name=platform-starter/);
+  await page.waitForTimeout(1_500);
+  await shot('1');
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(({ id, nodes }) => `${id} ${nodes[0].html}`)).toEqual([]);
+
+  world.refuse = 'the repository is public. Make it private on GitHub first: it describes your servers';
+  await page.getByRole('button', { name: 'Connect prod' }).click(); // GitHub, and back
+  await expect(page.getByRole('alert').filter({ hasText: 'The repository is public' })).toBeVisible({ timeout: 20_000 });
+  await shot('2-refused');
+  await page.setViewportSize({ width: 390, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.waitForTimeout(600);
+  await shot('2-phone');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  world.refuse = '';
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.getByText('Starting the runners')).toBeVisible({ timeout: 20_000 });
+  await shot('2-running');
+
+  // A closed browser changes nothing: it goes on where the server is.
+  await page.goto('about:blank');
+  await page.goto(`${dev.url}/?server=prod`);
+  await page.getByRole('button', { name: 'Connect the panel' }).click({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Saving the files of this server' })).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(1_000);
+  await shot('3-saving');
+  await expect(page.getByRole('listitem', { name: 'GitHub', exact: true })).toContainText('QualiSoft/platform', { timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Connect the panel' })).toHaveCount(0);
+  await shot('4-done');
+  expect([...dev.github.runs.values()].filter((run: any) => run.inputs.action === 'first-save')).toHaveLength(1);
+
+  await page.goto(`${dev.url}/history`);
+  // Nobody looked at how the run ended. The panel does, now and then.
+  await expect(async () => { await page.reload(); await expect(page.getByText('Saved the files of this server on GitHub')).toBeVisible({ timeout: 1_000 }); }).toPass({ timeout: 40_000 });
+  await expect(page.getByText('Created the app of prod on GitHub')).toBeVisible();
+});

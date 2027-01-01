@@ -19,7 +19,7 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 export async function requestChange(db: Db, asking: Asking, serverId: unknown, op: unknown, args: unknown, typed: unknown): Promise<Asked> {
   const admin = await verifyAdmin(asking.authorization);
   if (typeof admin === 'string') return { refused: admin };
-  if (typeof op !== 'string' || !Object.hasOwn(CHANGES, op)) return { refused: 'bad_request' };
+  if (typeof op !== 'string' || !Object.hasOwn(CHANGES, op) || op === 'github.create') return { refused: 'bad_request' };
   const change = op as ChangeOp;
   const parsed = CHANGES[change].args.safeParse(args);
   const id = z.uuid().safeParse(serverId);
@@ -34,8 +34,8 @@ export async function requestChange(db: Db, asking: Asking, serverId: unknown, o
     return { refused: confirmed };
   }
   if (!server.report.operations.includes(change)) return { refused: 'too_old' };
-  if (server.report.access === 'view' || (change.startsWith('machine.') && server.report.access !== 'manage')) return { refused: 'not_allowed' };
-  const needed = mustType(change, parsed.data, server.environment);
+  if (server.report.access === 'view' || (/^(machine|github)\./.test(change) && server.report.access !== 'manage')) return { refused: 'not_allowed' };
+  const needed = mustType(change, parsed.data as object, server.environment);
   if (needed !== null && !(typeof typed === 'string' && same(typed, needed))) return { refused: 'typed' };
   return { id: await startChange(db, server.id, change, parsed.data as never, confirmed) };
 }

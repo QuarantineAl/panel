@@ -4,7 +4,7 @@ import type { HistoryEntry } from '../lib/view.ts';
 import { Bar, Choices } from './Bar.tsx';
 import { keyOf, nameOf, useServerChoice } from './ServerChoice.tsx';
 import { span } from './time.ts';
-import { why, whyComponent, whyProgram } from './why.tsx';
+import { why, whyComponent, whyGitHub, whyProgram } from './why.tsx';
 
 type Server = { id: string; environment: string; domain: string };
 type Props = { servers: Server[]; initial: HistoryEntry[]; pageSize: number; now: string; org: string; logo: string | null; wanted?: string };
@@ -32,9 +32,10 @@ function words({ action, target, server, detail }: HistoryEntry): [string, strin
     'machine.grant': [`Gave the program ${who} ${role}`, `Give the program ${who} ${role}`],
     'machine.revoke': [`Took ${role} from the program ${who}`, `Take ${role} from the program ${who}`],
     'machine.remove': [`Removed the program ${who}`, `Remove the program ${who}`],
+    'component.first-save': ['Saved the files of this server on GitHub', 'Save the files of this server on GitHub'],
     'component.again': [`Tried ${detail.app} again`, `Try ${detail.app} again`],
-    'github.create': ['Created the app on GitHub', 'Create the app on GitHub'],
-    'github.connect': [`Connected GitHub to ${detail.app}`, `Connect GitHub to ${detail.app}`],
+    'github.create': server ? [`Created the app of ${server} on GitHub`, `Create the app of ${server} on GitHub`] : ['Created the app on GitHub', 'Create the app on GitHub'],
+    'github.connect': server ? [`Asked ${server} to connect to GitHub`, `Ask ${server} to connect to GitHub`] : [`Connected GitHub to ${detail.app}`, `Connect GitHub to ${detail.app}`],
     'github.disconnect': ['Disconnected GitHub', 'Disconnect GitHub'],
     'join_code.create': ['Made a join code', 'Make a join code'],
     'server.join': ['Joined the server to the panel', 'Join the server'],
@@ -100,7 +101,7 @@ export function History({ servers, initial, pageSize, now, org, logo, wanted }: 
                       : result === 'unconfirmed' ? <span className="pill unexpected">Can&apos;t tell whether it worked</span>
                       : result !== 'done' && <span className="pill attention">Not done</span>}
                     {detail.settings?.map(({ title, from, to }) => <small key={title}>{title}: {from} → {to}</small>)}
-                    {result && result !== 'done' && result !== 'unconfirmed' && <small>{entry.action.startsWith('component.') ? whyComponent(result) : entry.action.startsWith('machine.') ? whyProgram(result) : why(result, entry.target ?? undefined)}</small>}
+                    {result && result !== 'done' && result !== 'unconfirmed' && <small>{entry.action.startsWith('component.') ? whyComponent(result) : entry.action.startsWith('machine.') ? whyProgram(result) : entry.action.startsWith('github.') ? whyGitHub(result === 'not_allowed' ? 'not_manage' : result) : why(result, entry.target ?? undefined)}</small>}
                     <small>{entry.actor ?? 'Someone'}{entry.server && ` on ${entry.server}`}</small>
                   </div>
                   <time dateTime={entry.at}>{span(entry.at, Date.parse(now))} ago<small>{utc(entry.at)}</small></time>

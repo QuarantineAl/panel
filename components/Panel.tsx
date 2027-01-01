@@ -17,7 +17,7 @@ import { useComponentChange } from './useComponentChange.ts';
 import { useServers, type Link } from './useServers.ts';
 import { useSide } from './useSide.ts';
 
-export function Panel({ initial, org, logo, wanted }: { initial: StateView; org: string; logo: string | null; wanted?: string }) {
+export function Panel({ initial, org, logo, wanted, problem }: { initial: StateView; org: string; logo: string | null; wanted?: string; problem?: string }) {
   const { state, now, link } = useServers(initial);
   const [view, setView] = useState('map');
   const [opening, setOpening] = useState(true); // the first second
@@ -74,7 +74,7 @@ export function Panel({ initial, org, logo, wanted }: { initial: StateView; org:
         <div className="head"><div><Title text={title} /><p className="sub">{current && <Beat at={server.reportedAt} />}{sub}</p></div></div>
         <div className="above">
           <Notice link={link} now={now} state={state} server={server} />
-          <SetupList server={server} servers={state.servers.length} org={org} />
+          <SetupList key={server.id} server={server} servers={state.servers.length} org={org} now={now} problem={problem} />
         </div>
         <section aria-label="Components">
           {server.components.length > 0 && (view === 'map'
