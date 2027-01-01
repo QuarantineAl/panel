@@ -1,7 +1,5 @@
 // The people on a pretended server, and its rules: the same operations and
 // codes as `quarantine panel api`, on a list in memory.
-import { open } from './fake-age.mjs';
-
 const APPS = [
   { app: 'billing', title: 'Billing', open: false, note: '', roles: [{ key: 'billing:access', title: 'Use Billing' }, { key: 'billing:admin', title: 'Administrator' }] },
   { app: 'portal', title: 'Client portal', open: true, note: '', roles: [{ key: 'portal:staff', title: 'Staff' }] },
@@ -100,7 +98,8 @@ function connectGitHub(world) {
 async function setBackup(world, { sealed }) {
   const { setup } = world;
   if (setup.backup.last) return no('already_on');
-  const address = sealed ? (await open(sealed)).value : world.storage;
+  // Loaded here: scripts/smoke.sh runs this file without any packages.
+  const address = sealed ? (await (await import('./fake-age.mjs')).open(sealed)).value : world.storage;
   if (!address) return no('no_storage');
   world.storage = address;
   setup.job = { name: 'backup.set', state: 'running', step: 'storage', error: '' };
