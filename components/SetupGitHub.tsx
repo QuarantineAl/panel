@@ -33,7 +33,10 @@ export function SetupGitHub({ server, setup, now, problem: first, refresh }: Pro
   const [busy, setBusy] = useState(false);
   const { run: ask, busy: asking } = useChange(id);
   const { post, form, sent } = useAppForm();
-  const organization = typed.trim();
+  // The panel is connected: another server made the repository. This one's
+  // files go there too.
+  const shared = panel.state === 'ready' ? panel.repository : null;
+  const organization = shared ? shared.split('/')[0] : typed.trim();
   const valid = ORGANIZATION.test(organization);
   const connected = git === 'connected';
   const installing = git === 'app' && !over;
@@ -76,7 +79,7 @@ export function SetupGitHub({ server, setup, now, problem: first, refresh }: Pro
   const failed = job?.name === 'github.connect' && job.state === 'failed' && installing && !problem ? job.error : null;
   return (
     <div className="connect">
-      {git === 'local' || over ? (
+      {!shared && (git === 'local' || over) ? (
         <div className="who">
           <label>Your organization on GitHub
             <input className="field" value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="qualisoft" autoComplete="off" autoCapitalize="off" spellCheck={false} /></label>
@@ -84,11 +87,11 @@ export function SetupGitHub({ server, setup, now, problem: first, refresh }: Pro
         </div>
       ) : null}
       <ol>
-        <Step name="Create the repository" done={connected} now={git === 'local' || over}
-          action={connected ? null : valid || installing
+        <Step name="Create the repository" done={connected || shared !== null} now={git === 'local' || over}
+          action={connected || shared ? null : valid || installing
             ? <a className="btn" href={newRepository(valid ? organization : '')} target="_blank" rel="noreferrer">Create it on GitHub<ExternalLink className="i" aria-hidden /></a>
             : <button className="btn" disabled>Create it on GitHub</button>}>
-          {connected ? repository : 'It keeps the settings of your servers. GitHub\'s form opens in a new tab, already filled in. Create it there and come back.'}
+          {connected ? repository : shared ?? 'It keeps the settings of your servers. GitHub\'s form opens in a new tab, already filled in. Create it there and come back.'}
         </Step>
         <Step name="Connect this server" done={connected} now={!connected}
           action={connected || running ? null : installing ? (
@@ -98,12 +101,12 @@ export function SetupGitHub({ server, setup, now, problem: first, refresh }: Pro
           ) : <button className="btn main" disabled={waiting || !valid} onClick={() => create(() => connectServer(id, organization))}>Connect {env}</button>}>
           {connected ? 'It reads the repository and runs its workflows.'
             : running ? <span role="status" className="doing"><LoaderCircle className="i" aria-hidden />{DOING[job.step] ?? 'Connecting'}…</span>
-            : installing ? 'The app is created. Install it on your platform repository only.'
+            : installing ? `The app is created. Install it on ${shared ?? 'your platform repository'} only.`
             : 'GitHub creates an app that belongs to you. With it, this server can read that one repository. It can\'t write to it.'}
           {failed && <span className="why" role="alert">{failed[0].toUpperCase() + failed.slice(1)}.</span>}
         </Step>
         <Step name="Connect the panel" done={panel.state === 'ready'} now={connected}
-          action={panel.state === 'ready' || !connected || !panel.possible ? null : panel.state === 'created' ? (
+          action={shared || !connected || !panel.possible ? null : panel.state === 'created' ? (
             <><a className="btn main" href={panel.installUrl!}>Install it on GitHub</a>
               <button className="btn" disabled={waiting} onClick={() => run(checkGitHub)}>I installed it</button></>
           ) : <button className="btn main" disabled={waiting} onClick={() => create(() => connectGitHub(repository.split('/')[0]))}>Connect the panel</button>}>

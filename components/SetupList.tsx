@@ -62,7 +62,7 @@ export function SetupList({ server, servers, org, now, problem, state: { setup, 
   const open = (step: string) => () => setOpened(step);
   return (
     <section className="setup" aria-labelledby="setup">
-      <h2 id="setup">Finish setting up {org}</h2>
+      <h2 id="setup">Finish setting up {server.environment === 'prod' ? org : server.environment}</h2>
       <ol>
         <Row name="Server" done>{server.domain}</Row>
         <Row name="GitHub" done={saved} guide={able ? undefined : 'cli/setup.md#after-setup'} action="Connect" onOpen={may && !connecting ? open('github') : undefined}

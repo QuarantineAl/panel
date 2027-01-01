@@ -32,7 +32,7 @@ export const SERVICES = Object.fromEntries(ALL.map((one) => [one[0], one[6]]));
 
 export function demoServer(environment, domain, off, access = 'view') {
   return {
-    schema: 1, environment, domain, core_version: '1.35.0', org_commit: '', changes: [], org_title: '', access, operations: OPERATIONS,
+    schema: 1, environment, domain, core_version: '1.41.0', org_commit: '', changes: [], org_title: '', access, operations: OPERATIONS,
     host: { memory_total: 16.4e9, memory_available: 6.2e9, disk_total: 298e9, disk_available: 155e9 },
     components: ALL.map(([name, title, category, needs, subdomain, summary, services]) => {
       const wanted = !off.includes(name);

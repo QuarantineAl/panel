@@ -9,7 +9,7 @@ import type { ServerView } from '../lib/servers.ts';
 import { stateView, type StateView } from '../lib/view.ts';
 import { component, container, NOW, report } from './helpers/report.ts';
 
-const actions = vi.hoisted(() => ({ newJoinCode: vi.fn(), removeServer: vi.fn(), connectGitHub: vi.fn(), checkGitHub: vi.fn(), disconnectGitHub: vi.fn() }));
+const actions = vi.hoisted(() => ({ newJoinCode: vi.fn(), addServer: vi.fn(), removeServer: vi.fn(), connectGitHub: vi.fn(), checkGitHub: vi.fn(), disconnectGitHub: vi.fn() }));
 vi.mock('../app/servers/actions.ts', () => actions);
 const components = vi.hoisted(() => ({ changeComponent: vi.fn(), stop: vi.fn(), repeat: vi.fn() }));
 vi.mock('../app/components/actions.ts', () => components);
@@ -167,6 +167,41 @@ describe('servers page', () => {
     fireEvent.click(node(/^Make a join code/));
     await pass(0);
     for (const text of ['quarantine panel install', 'quarantine panel join https://panel.example.test', 'ABCD-EFGH-JKLM-NPQR']) expect(screen.getByText(text)).toBeTruthy();
+  });
+  const PROD = { id: 'p', environment: 'prod', domain: 'example.test', reachable: true, lastSeenAt: NOW.toISOString() };
+  const DEV = { ...PROD, id: 'd', environment: 'dev', domain: 'dev.example.test' };
+  const address = () => screen.getByLabelText('Its address') as HTMLInputElement;
+  test('a second server: the command, and the code beside it', async () => {
+    actions.addServer.mockResolvedValue({ command: 'curl … --join https://panel.example.test', code: 'ABCD-EFGH-JKLM-NPQR' });
+    const { rerender } = page([PROD]);
+    expect(address().value).toBe('dev.example.test');
+    fireEvent.change(address(), { target: { value: 'test.example.test' } });
+    fireEvent.click(node(/^Show the command/));
+    await pass(0);
+    expect(actions.addServer).toHaveBeenCalledWith('test.example.test');
+    expect(screen.getByText('curl … --join https://panel.example.test')).toBeTruthy();
+    expect(screen.getByText('ABCD-EFGH-JKLM-NPQR')).toBeTruthy();
+    fireEvent.click(node(/^Make a new code/));
+    await pass(0);
+    expect(actions.addServer).toHaveBeenCalledTimes(2);
+    rerender(<Servers github={NOT_YET} servers={[PROD, DEV] as never} now={NOW.toISOString()} panelUrl="https://panel.example.test" org="Example" logo={null} />);
+    expect(screen.getByRole('link', { name: 'Finish setting up dev' }).getAttribute('href')).toBe('/?server=dev');
+    expect(screen.queryByText('ABCD-EFGH-JKLM-NPQR')).toBeNull();
+  });
+  test.each([['name_taken', 'already has a dev server'], ['address_taken', 'another server'], ['bad_address', 'looks like'], ['too_old', '1.41.0'], ['not_reachable', 'prod']])('a second server, refused: %s', async (problem, text) => {
+    actions.addServer.mockResolvedValue({ problem });
+    page([PROD]);
+    fireEvent.click(node(/^Show the command/));
+    await pass(0);
+    expect(screen.getByRole('alert').textContent).toContain(text);
+  });
+  test('no second server to add: dev is there, or prod is not', () => {
+    page([PROD, DEV]);
+    expect(screen.queryByLabelText('Its address')).toBeNull();
+    cleanup();
+    page([DEV]);
+    expect(screen.queryByLabelText('Its address')).toBeNull();
+    expect(screen.getByText(/A prod server gets a panel of its own/)).toBeTruthy();
   });
   test('asks before it removes one', async () => {
     page([{ id: 'x', environment: 'dev', domain: 'dev.example.test', reachable: true, lastSeenAt: NOW.toISOString() }]);

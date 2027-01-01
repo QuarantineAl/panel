@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 import { newJoinCode, removeServer } from '../app/servers/actions.ts';
 import type { Connection } from '../lib/github.ts';
+import { AddServer } from './AddServer.tsx';
 import { Bar } from './Bar.tsx';
 import { Command } from './Copy.tsx';
 import { GitHub } from './GitHub.tsx';
@@ -50,8 +51,9 @@ export function Servers({ servers, now, panelUrl, org, logo, wanted, github, pro
             </li>
           ))}
         </ul>
+        <AddServer servers={servers} />
         <section className="add">
-          <h2>Add a server</h2>
+          <h2>Join a server that runs the platform already</h2>
           {code ? (
             <ol>
               <li><p>On the server, as root. Only the first time:</p><Command text="quarantine panel install" /></li>
@@ -61,7 +63,7 @@ export function Servers({ servers, now, panelUrl, org, logo, wanted, github, pro
           ) : (
             <>
               <p className="sub">You need to be root on it. It also needs the app <code>panel-agent</code>.</p>
-              <button className="btn main" disabled={busy} onClick={() => run(async () => setCode(await newJoinCode()))}>Make a join code</button>
+              <button className="btn" disabled={busy} onClick={() => run(async () => setCode(await newJoinCode()))}>Make a join code</button>
             </>
           )}
         </section>
