@@ -7,6 +7,7 @@ import type { Db } from './db.ts';
 import { cancelRun, connection, findRun, GitHubError, readLog, readRun, repeatRun, startWorkflow, type Job } from './github.ts';
 import { addEntry } from './history.ts';
 import { confirmAdmin, verifyAdmin, type Admin, type Refusal } from './identity.ts';
+import { mailSchema } from './mail.ts';
 import { ask } from './operations.ts';
 import { MACHINE_NAME, type Pending, type Result } from './messages.ts';
 import type { Asking } from './people.ts';
@@ -21,6 +22,7 @@ const LOST_MS = 3 * 3600_000;
 const AGAIN_MS = 3_000; // GitHub is asked at most this often
 
 const key = z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/);
+const sealed = z.string().max(60_000).regex(/^[A-Za-z0-9+/]+=*$/);
 const common = {
   app: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/),
   version: z.string().regex(/^([A-Za-z0-9_][A-Za-z0-9._-]{0,127})?$/),
@@ -29,7 +31,8 @@ const common = {
 const request = z.discriminatedUnion('action', [
   z.object({ ...common, action: z.enum(['on', 'off', 'version']), data: z.undefined().optional() }),
   z.object({ ...common, action: z.literal('set'), version: z.literal(''), data: z.object({ values: valuesSchema }) }),
-  z.object({ ...common, action: z.literal('secret'), version: z.literal(''), data: z.object({ key, sealed: z.string().max(60_000).regex(/^[A-Za-z0-9+/]+=*$/) }) }),
+  z.object({ ...common, action: z.literal('secret'), version: z.literal(''), data: z.object({ key, sealed }) }),
+  z.object({ ...common, action: z.literal('email'), app: z.literal('zitadel'), version: z.literal(''), data: z.object({ values: mailSchema, sealed }) }),
   z.object({ ...common, action: z.literal('secret-undo'), version: z.literal(''), data: z.object({ key, change: z.uuid() }) }),
   z.object({ ...common, action: z.literal('machine-add'), version: z.literal(''), data: z.object({ name: z.string().regex(MACHINE_NAME), app: common.app, role: z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/) }) }),
 ]);
@@ -86,6 +89,9 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
     const now = await settingsChange(server, component, data.values, undoing);
     if ('refused' in now) return now;
     ({ before, detail } = now);
+  } else if (action === 'email') {
+    if (!server.report.operations.includes('smtp.test')) return { refused: 'steps_too_old' };
+    detail = { host: data.values.ZITADEL_SMTP_HOST };
   } else if (action === 'machine-add') {
     if (!server.report.operations.includes('machine.list')) return { refused: 'programs_too_old' };
     if (data.role === 'panel:admin') return { refused: 'locked' };
@@ -106,6 +112,12 @@ export async function requestComponent(db: Db, asking: Asking, serverId: unknown
   return begin(db, admin, server, component, { ...parsed.data, before, detail });
 }
 
+// What is kept of it here.
+const unsealed = (data: Data | undefined) => {
+  const { sealed: _, ...rest } = { sealed: '', ...data };
+  return rest;
+};
+
 // Writes the change down, and asks GitHub to start it.
 type Begin = { action: Action; app: string; version: string; expect: string; data?: Data; before: object; detail: object };
 async function begin(db: Db, admin: Admin, server: ServerView, was: Pick<Component, 'wanted' | 'version'>, { action, app, version, expect, data, before, detail }: Begin): Promise<AskedComponent> {
@@ -115,7 +127,7 @@ async function begin(db: Db, admin: Admin, server: ServerView, was: Pick<Compone
     const [row] = await query(
       `INSERT INTO component_changes (id, server_id, app, action, version, was_on, was_version, asked_at, data, before) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (server_id) WHERE result IS NULL DO NOTHING RETURNING id`,
-      [id, server.id, app, action, version, was.wanted, was.version, at, data && 'sealed' in data ? { key: data.key } : data ?? {}, before]);
+      [id, server.id, app, action, version, was.wanted, was.version, at, unsealed(data), before]);
     if (row) await addEntry(query, { at, actor: admin, action: `component.${action}`, serverId: server.id, operationId: id, detail });
     return Boolean(row);
   });
@@ -319,7 +331,7 @@ const newest = async (db: Db, serverId: string): Promise<Row | undefined> => (aw
 const inGit = (rows: Row[]) => rows.find((row) => row.result === null || row.result === 'done' || row.result === 'unconfirmed' || wasSaved(row));
 
 const inverse = (row: Row): ChangeView['undo'] =>
-  row.action === 'machine-add' || row.action === 'first-save' ? null : // one is removed on its own page, the other only adds
+  row.action === 'machine-add' || row.action === 'first-save' || row.action === 'email' ? null : // removed on its own page, only adds, or is set again
   row.action === 'set' ? { action: 'set', version: '', data: row.before as Data } :
   !switches(row.action) ? { action: 'secret-undo', version: '', data: { key: (row.data as { key: string }).key, change: row.id } } :
   !row.was_on ? { action: 'off', version: '' } : row.action === 'off' ? { action: 'on', version: row.was_version } : { action: 'version', version: row.was_version };

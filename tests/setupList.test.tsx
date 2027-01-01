@@ -1,29 +1,37 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { SetupList } from '../components/SetupList.tsx';
+import { SetupList, useSetup } from '../components/SetupList.tsx';
 import type { FirstSetup } from '../lib/setup.ts';
 import { stateView } from '../lib/view.ts';
+import { open, RECIPIENT } from '../scripts/fake-age.mjs';
 import { NOW, report } from './helpers/report.ts';
 
 vi.mock('next/link', () => ({ default: ({ children, ...props }: object & { children: unknown }) => <a {...props}>{children as string}</a> }));
-const actions = vi.hoisted(() => ({ connectServer: vi.fn(), saveFiles: vi.fn(async () => ({ id: 'x' })), connectGitHub: vi.fn(), checkGitHub: vi.fn(), change: vi.fn(), repeat: vi.fn() }));
+const actions = vi.hoisted(() => ({ connectServer: vi.fn(), saveFiles: vi.fn(async () => ({ id: 'x' })), aside: vi.fn(async () => ({})), changeComponent: vi.fn(),  connectGitHub: vi.fn(), checkGitHub: vi.fn(), change: vi.fn(), repeat: vi.fn() }));
 vi.mock('../app/setup/actions.ts', () => actions);
 vi.mock('../app/servers/actions.ts', () => actions);
 vi.mock('../app/people/actions.ts', () => actions);
 vi.mock('../app/components/actions.ts', () => actions);
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-const FIRST = { git: 'local', app: '', repository: '', email: false, backup: { state: 'off', last: '', public_key: '' }, job: null, installUrl: null, panel: { state: 'none', repository: null, installUrl: null, possible: true }, save: null } as FirstSetup;
+const FIRST = { git: 'local', app: '', repository: '', email: false, backup: { state: 'off', last: '', public_key: '' }, job: null, installUrl: null, panel: { state: 'none', repository: null, installUrl: null, possible: true }, save: null, mail: null, aside: [], recipient: '' } as FirstSetup;
 const [server] = stateView([{
   id: 'one', environment: 'prod', domain: 'example.test', joinedAt: NOW, lastSeenAt: NOW, reachable: true, problem: null,
   report: { ...report(), access: 'manage', operations: ['setup.get'] }, reportedAt: NOW, since: {}, runnerLastUp: {},
 }], NOW).servers;
+const OFF = server.components.map((c) => (c.always_on ? c : { ...c, lock: '' as const, state: 'off' as const, memory: c.name === 'n8n' ? 300 : 0 }));
+const OWN = { ...OFF.find(({ name }) => name === 'n8n')!, name: 'booking', title: 'Booking', category: 'apps' as const, lock: 'own' as const };
 const READY = { state: 'ready', repository: 'QualiSoft/platform', installUrl: null, possible: true } as const;
+const select = vi.fn();
+// As the page does it.
+function List(props: Omit<Parameters<typeof SetupList>[0], 'state' | 'onSelect'>) {
+  return <SetupList {...props} state={useSetup(props.server)} onSelect={select} />;
+}
 async function show(setup: FirstSetup | null, { over = {}, servers = 1, problem = undefined as string | undefined } = {}) {
   const ask = vi.fn(async () => Response.json({ setup }));
   vi.stubGlobal('fetch', ask);
-  await act(async () => { render(<SetupList server={{ ...server, ...over }} servers={servers} org="Example" now={NOW.getTime()} problem={problem} />); });
+  await act(async () => { render(<List server={{ ...server, ...over }} servers={servers} org="Example" now={NOW.getTime()} problem={problem} />); });
   return ask;
 }
 const row = (name: string) => screen.getByRole('listitem', { name: new RegExp(`^${name}`) });
@@ -38,7 +46,7 @@ test('the first day: what is done, what is next, and where the settings are', as
 });
 
 test('what is done has no button any more', async () => {
-  await show({ ...FIRST, git: 'saved', repository: 'QualiSoft/platform', email: true, backup: { state: 'on', last: '2026-12-31T02:00:00Z', public_key: '' } }, { servers: 2 });
+  await show({ ...FIRST, git: 'saved', repository: 'QualiSoft/platform', email: true, backup: { state: 'on', last: '2026-12-30T10:00:00Z', public_key: '' } }, { servers: 2, over: { components: OFF } });
   expect(row('GitHub').textContent).toContain('QualiSoft/platform');
   expect(document.body.textContent).not.toContain('only copy');
   for (const name of ['GitHub', 'Email', 'Backups', 'Second server']) expect(within(row(name)).queryByRole('link')).toBeNull();
@@ -58,7 +66,7 @@ test('no list and no error: not a new server, an older one, a lost connection', 
   expect(await show(FIRST, { over: { operations: [] } })).not.toHaveBeenCalled();
   expect(await show(FIRST, { over: { reachable: false } })).not.toHaveBeenCalled();
   vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
-  await act(async () => { render(<SetupList server={server} servers={1} org="Example" now={NOW.getTime()} />); });
+  await act(async () => { render(<List server={server} servers={1} org="Example" now={NOW.getTime()} />); });
   expect(document.body.textContent).toBe('');
 });
 
@@ -140,4 +148,128 @@ test('a server that only lets the panel look says how to allow it', async () => 
   await show(FIRST, { over: { ...CAN, access: 'view' } });
   expect(screen.queryByRole('button', { name: 'Connect GitHub' })).toBeNull();
   expect(row('GitHub').textContent).toContain('quarantine panel access manage');
+});
+
+// --- email, backups, apps, and what can wait -----------------------------------
+const ALL = { operations: [...CAN.operations, 'smtp.test', 'backup.set'], components: OFF };
+const SAVED = { ...FIRST, git: 'saved', repository: 'QualiSoft/platform', panel: READY, recipient: RECIPIENT } as FirstSetup;
+const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+test('email and apps wait for GitHub, backups do not', async () => {
+  await show({ ...FIRST, recipient: RECIPIENT }, { over: ALL });
+  expect(row('Email').textContent).toContain('Connect GitHub first');
+  expect(row('First apps').textContent).toContain('Connect GitHub first');
+  expect(screen.queryByRole('button', { name: 'Set up Email' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Set up Backups' })).toBeTruthy();
+});
+
+test('email: the password leaves the browser sealed, with the address beside it', async () => {
+  await show(SAVED, { over: { ...ALL, environment: 'dev' } });
+  await press('Set up Email');
+  const save = () => screen.getByRole('button', { name: 'Test and save' }) as HTMLButtonElement;
+  expect(save().disabled).toBe(true);
+  type('Address of the mail server', 'smtp.example.com');
+  type('Name to sign in', 'mailer');
+  type('Password', 'hunter2-hunter2');
+  type('Sender', 'hello');
+  expect(save().disabled).toBe(true);
+  expect(screen.getByText(/not an email address/)).toBeTruthy();
+  type('Sender', 'hello@example.com');
+  actions.changeComponent.mockResolvedValue({ id: 'c' });
+  await press('Test and save');
+  await vi.waitFor(() => expect(actions.changeComponent).toHaveBeenCalledOnce());
+  const [id, asked] = actions.changeComponent.mock.calls[0];
+  expect(id).toBe('one');
+  expect(asked).toMatchObject({ action: 'email', app: 'zitadel', data: { values: { ZITADEL_SMTP_HOST: 'smtp.example.com', ZITADEL_SMTP_PORT: '587', ZITADEL_SMTP_NAME: 'Example' } } });
+  expect(JSON.stringify(asked)).not.toContain('hunter2');
+  expect(await open(asked.data.sealed)).toMatchObject({ app: 'zitadel', key: 'SMTP_PASSWORD', environment: 'dev', value: 'hunter2-hunter2' });
+});
+
+test('email: how it goes, why it failed, and a test message once it is on', async () => {
+  const mail = { id: 'c', app: 'zitadel', action: 'email', version: '', askedAt: NOW.toISOString(), finishedAt: NOW.toISOString(), result: 'failed', failedStep: 'allow', steps: [], url: null, log: ['ERROR: the mail server refused the name or the password'], silent: false, undo: null, again: false, program: null, standing: null } as NonNullable<FirstSetup['mail']>;
+  await show({ ...SAVED, mail }, { over: { ...ALL, environment: 'dev' } });
+  expect(screen.getByRole('alert').textContent).toContain('refused the name or the password');
+  cleanup();
+  await show({ ...SAVED, mail: { ...mail, result: null, finishedAt: null } }, { over: ALL });
+  expect(screen.getByText('Setting up email')).toBeTruthy();
+  cleanup();
+  await show({ ...SAVED, email: true }, { over: ALL });
+  actions.change.mockResolvedValue({ refused: 'mail_login' });
+  await press('Send me a test message');
+  expect(actions.change).toHaveBeenCalledWith('one', 'smtp.test', {}, undefined);
+  expect(screen.getByRole('alert').textContent).toContain('refused the name or the password');
+});
+
+test('backups: the address leaves the browser sealed', async () => {
+  await show(SAVED, { over: { ...ALL, environment: 'dev' } });
+  await press('Set up Backups');
+  const start = () => screen.getByRole('button', { name: 'Start backups' }) as HTMLButtonElement;
+  type('Address', 'http://backup.example.com:8000/dev');
+  expect(start().disabled).toBe(false);
+  type('Name, if it asks for one', 'alice');
+  type('Password', 'p$ss');
+  expect(screen.getByText(/can be read on the way/)).toBeTruthy();
+  actions.change.mockResolvedValue({ refused: 'bad_address' });
+  await press('Start backups');
+  await vi.waitFor(() => expect(actions.change).toHaveBeenCalledOnce());
+  const [, op, args] = actions.change.mock.calls[0];
+  expect(op).toBe('backup.set');
+  expect(Object.keys(args)).toEqual(['sealed']);
+  expect(await open(args.sealed)).toMatchObject({ app: 'backup', key: 'BACKUP_REPOSITORY', value: 'rest:http://alice:p%24ss@backup.example.com:8000/dev' });
+  expect((await screen.findByRole('alert')).textContent).toContain('not the address');
+});
+
+test('backups: running, failed, waiting for the other side, and on', async () => {
+  const job = { name: 'backup.set', state: 'running', step: 'storage', error: '' } as const;
+  await show({ ...SAVED, job }, { over: ALL });
+  expect(row('Backups').textContent).toContain('Trying the storage');
+  cleanup();
+  await show({ ...SAVED, job: { ...job, state: 'failed', error: 'the storage did not work: 401 Unauthorized' } }, { over: ALL });
+  expect(screen.getByRole('alert').textContent).toContain('401 Unauthorized');
+  cleanup();
+  await show({ ...SAVED, backup: { state: 'waiting', last: '', public_key: 'ssh-ed25519 AAAA quarantine-backup-prod' } }, { over: ALL });
+  expect(screen.getByText('ssh-ed25519 AAAA quarantine-backup-prod')).toBeTruthy();
+  actions.change.mockResolvedValue({ refused: 'busy' });
+  await press('I added it');
+  expect(actions.change).toHaveBeenCalledWith('one', 'backup.set', {}, undefined);
+  cleanup();
+  await show({ ...SAVED, backup: { state: 'on', last: '', public_key: '' }, job: { ...job, state: 'failed', step: 'backup', error: 'upload failed' } }, { over: ALL });
+  expect(screen.getByRole('alert').textContent).toContain('Upload failed');
+  await press('Try again');
+  expect(actions.change).toHaveBeenLastCalledWith('one', 'backup.set', {}, undefined);
+  cleanup();
+  await show({ ...SAVED, backup: { state: 'on', last: '2026-12-30T10:00:00Z', public_key: '' } }, { over: ALL });
+  expect(row('Backups').textContent).toContain('The last one was 2 h ago');
+});
+
+test('first apps: what each needs, what is free, and the switch is the one on the map', async () => {
+  await show(SAVED, { over: { ...ALL, components: [...OFF, OWN], host: { memory_total: 4e9, memory_available: 1.9e9, disk_total: 1, disk_available: 1 } } });
+  await press('Choose First apps');
+  expect(row('First apps').textContent).toContain('1.9 GB of memory is free');
+  expect(screen.queryByRole('button', { name: /^Booking/ })).toBeNull(); // one of their own, which its own deploys turn on
+  const app = screen.getByRole('button', { name: /^n8n/ });
+  expect(app.textContent).toContain('about 300 MB');
+  fireEvent.click(app);
+  expect(select).toHaveBeenCalledWith('n8n');
+});
+
+test('set aside and taken up again; GitHub has no such button', async () => {
+  await show(SAVED, { over: ALL });
+  for (const name of ['Email', 'Backups', 'First apps', 'Second server']) expect(screen.getByRole('button', { name: `Later: ${name}` })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Later: GitHub' })).toBeNull();
+  await press('Later: Email');
+  expect(actions.aside).toHaveBeenCalledWith('one', 'email', true);
+  cleanup();
+  await show({ ...SAVED, aside: ['email'] }, { over: ALL });
+  expect(row('Email').textContent).toContain('Set aside');
+  await press('Take up Email');
+  expect(actions.aside).toHaveBeenLastCalledWith('one', 'email', false);
+});
+
+test('the list goes away when everything is done or set aside', async () => {
+  await show({ ...SAVED, aside: ['email', 'backups', 'apps', 'server'] }, { over: ALL });
+  expect(document.body.textContent).toBe('');
+  cleanup();
+  await show({ ...FIRST, aside: ['email', 'backups', 'apps', 'server'] }, { over: ALL });
+  expect(row('GitHub')).toBeTruthy(); // that one can't wait
 });

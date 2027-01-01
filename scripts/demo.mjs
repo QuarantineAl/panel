@@ -40,7 +40,7 @@ export function demoServer(environment, domain, off, access = 'view') {
         name, title, summary, category, wanted, needs, services: wanted ? services : [], version: '',
         lock: ['traefik', 'postgres', 'zitadel'].includes(name) ? 'always' : name === 'runner' ? 'platform' : name === 'vpn' && !wanted ? 'install' : category === 'apps' ? 'own' : name === 'garage' ? 'bucket' : '',
         default_version: category === 'tools' ? '2.4.0' : '', start_note: name === 'portainer' ? 'Open it right after it starts: the first visitor chooses its admin password.' : '',
-        settings: ['postgres', 'signoz', 'billing'].includes(name), always_on: ['traefik', 'postgres', 'zitadel'].includes(name),
+        memory: { n8n: 300, vaultwarden: 70, listmonk: 50, searxng: 250, notify: 200, signoz: 1200, portainer: 80, 'uptime-kuma': 200 }[name] ?? 0, settings: ['postgres', 'signoz', 'billing'].includes(name), always_on: ['traefik', 'postgres', 'zitadel'].includes(name),
         url: subdomain ? `https://${subdomain}.${domain}` : '',
         interface_up: name === 'vpn' ? wanted : null,
         containers: wanted ? services.map((s) => container(s, s === 'migrator' ? { state: 'exited', health: '', restart: 'on-failure' } : {})) : [],

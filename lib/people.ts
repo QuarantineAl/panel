@@ -11,7 +11,7 @@ import { listServers, type ServerView } from './servers.ts';
 export const PAGE = 50;
 export type Group = 'team' | 'apps';
 export type Asking = { authorization: string | null; accessToken: string | null };
-export type Asked = { id: string } | { refused: Refusal | 'typed' | 'bad_request' | 'not_allowed' | 'too_old' | 'not_reachable' };
+export type Asked = { id: string } | { refused: Refusal | 'typed' | 'bad_request' | 'not_allowed' | 'too_old' | 'not_reachable' | 'no_email' };
 
 const find = async (db: Db, id: string): Promise<ServerView | undefined> => (await listServers(db, new Date())).find((one) => one.id === id);
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -21,7 +21,8 @@ export async function requestChange(db: Db, asking: Asking, serverId: unknown, o
   if (typeof admin === 'string') return { refused: admin };
   if (typeof op !== 'string' || !Object.hasOwn(CHANGES, op) || op === 'github.create') return { refused: 'bad_request' };
   const change = op as ChangeOp;
-  const parsed = CHANGES[change].args.safeParse(args);
+  if (change === 'smtp.test' && !admin.email) return { refused: 'no_email' };
+  const parsed = CHANGES[change].args.safeParse(change === 'smtp.test' ? { email: admin.email } : args);
   const id = z.uuid().safeParse(serverId);
   if (!parsed.success || !id.success) return { refused: 'bad_request' };
   const server = await find(db, id.data);
@@ -34,7 +35,7 @@ export async function requestChange(db: Db, asking: Asking, serverId: unknown, o
     return { refused: confirmed };
   }
   if (!server.report.operations.includes(change)) return { refused: 'too_old' };
-  if (server.report.access === 'view' || (/^(machine|github)\./.test(change) && server.report.access !== 'manage')) return { refused: 'not_allowed' };
+  if (server.report.access === 'view' || (!/^(person|signup)\./.test(change) && server.report.access !== 'manage')) return { refused: 'not_allowed' };
   const needed = mustType(change, parsed.data as object, server.environment);
   if (needed !== null && !(typeof typed === 'string' && same(typed, needed))) return { refused: 'typed' };
   return { id: await startChange(db, server.id, change, parsed.data as never, confirmed) };

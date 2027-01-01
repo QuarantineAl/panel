@@ -9,7 +9,7 @@ import { Details, Overview } from './Details.tsx';
 import { isBad, isCurrent } from './labels.ts';
 import { ServerChoices, useServerChoice } from './ServerChoice.tsx';
 import { ServerMap } from './Map.tsx';
-import { SetupList } from './SetupList.tsx';
+import { isOver, SetupList, useSetup } from './SetupList.tsx';
 import { morph, OUT, rise, still } from './motion.ts';
 import { TableView } from './TableView.tsx';
 import { span } from './time.ts';
@@ -26,6 +26,8 @@ export function Panel({ initial, org, logo, wanted, problem }: { initial: StateV
 
   const { server, choose, key } = useServerChoice(state.servers, wanted, state.servers[0]);
   const { job, refresh } = useComponentChange(server);
+  const setup = useSetup(server);
+  const [reopened, setReopened] = useState<string | null>(null); // the server whose list is shown again
   const selected = server?.components.some(({ name }) => name === chosen) ? chosen : null;
 
   useSide(page, selected, (name) => `[data-node="${name}"], [data-name="${name}"]`, () => setChosen(null));
@@ -63,6 +65,9 @@ export function Panel({ initial, org, logo, wanted, problem }: { initial: StateV
 
   const current = link === 'ok' && isCurrent(server);
   const props = { server, current, now, onSelect: setChosen, job, refresh };
+  // Everything left was set aside: a way back to it, and a mark for backups.
+  const waits = setup.setup && reopened !== server.id && isOver(setup.setup, server, state.servers.length) ? setup.setup.aside : [];
+  const aside = { aside: waits, onAside: () => { setReopened(server.id); page.current?.scrollIntoView(); } };
   const { title, sub } = heading(server, link, now);
   return (
     <>
@@ -74,16 +79,16 @@ export function Panel({ initial, org, logo, wanted, problem }: { initial: StateV
         <div className="head"><div><Title text={title} /><p className="sub">{current && <Beat at={server.reportedAt} />}{sub}</p></div></div>
         <div className="above">
           <Notice link={link} now={now} state={state} server={server} />
-          <SetupList key={server.id} server={server} servers={state.servers.length} org={org} now={now} problem={problem} />
+          <SetupList key={server.id} server={server} servers={state.servers.length} org={org} now={now} problem={problem} state={setup} reopened={reopened === server.id} onSelect={setChosen} />
         </div>
         <section aria-label="Components">
           {server.components.length > 0 && (view === 'map'
-            ? <ServerMap server={server} current={current} opening={opening} selected={selected} onSelect={setChosen} />
+            ? <ServerMap server={server} current={current} opening={opening} selected={selected} onSelect={setChosen} noBackups={waits.includes('backups') && !setup.setup!.backup.last ? aside.onAside : undefined} />
             : <TableView server={server} current={current} onSelect={setChosen} />)}
         </section>
-        <div className="below"><Overview {...props} /></div>
+        <div className="below"><Overview {...props} {...aside} /></div>
         <aside aria-label="Details"><div className="slide">
-          {selected ? <Details {...props} name={selected} /> : <div className="insp"><Overview {...props} /></div>}
+          {selected ? <Details {...props} name={selected} /> : <div className="insp"><Overview {...props} {...aside} /></div>}
         </div></aside>
       </main>
       <div className="vh" role="status">{title}</div>

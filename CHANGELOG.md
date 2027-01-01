@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0
+
+- Set up email on a new server from the first page. Your browser encrypts the password for your server, which tries the mail server with a real message before anything is saved. A button sends you a test message.
+- Set up backups there too: a restic REST server, or any computer with SSH. The address is encrypted in the same way, the first backup starts at once, and the page says when the last one was.
+- Choose first apps from a list that says how much memory each one uses.
+- Email, backups, first apps and a second server can wait: set them aside, and take them up again from the side bar. Without backups the map keeps a reminder.
+- Only for servers made with `quarantine setup`. Needs platform 1.40.0.
+
 ## 0.10.0
 
 - Connect a new server to GitHub from the first page, in three steps: create the repository, connect the server, connect the panel. Then the server's files are saved there by themselves. When a step stops, the page says why, and it goes on where it was after a closed browser.

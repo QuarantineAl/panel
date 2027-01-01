@@ -4,10 +4,10 @@ import type { ChangeOp } from './messages.ts';
 import type { Component } from './report.ts';
 import type { Values } from './componentSettings.ts';
 
-export type Action = 'on' | 'off' | 'version' | 'set' | 'secret' | 'secret-undo' | 'machine-add' | 'first-save';
-// Settings, a secret encrypted for the server, the change to take back, or
-// a new machine user with its first role.
-export type Data = { values: Values } | { key: string; sealed: string } | { key: string; change: string } | { name: string; app: string; role: string };
+export type Action = 'on' | 'off' | 'version' | 'set' | 'secret' | 'secret-undo' | 'machine-add' | 'first-save' | 'email';
+// Settings, a mail server with its encrypted password, a secret encrypted for
+// the server, the change to take back, or a new machine user with its first role.
+export type Data = { values: Values } | { values: Record<string, string>; sealed: string } | { key: string; sealed: string } | { key: string; change: string } | { name: string; app: string; role: string };
 // The others change what an app gets, not whether it runs.
 export const switches = (action: Action): boolean => action === 'on' || action === 'off' || action === 'version';
 

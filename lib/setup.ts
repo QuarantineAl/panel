@@ -1,18 +1,23 @@
 // A new server's first setup. How far it is, the server and GitHub know, so
 // that it goes on where it was after a closed browser.
+import { z } from 'zod';
 import type { Db } from './db.ts';
 import { newestChange, startFirstSave, type ChangeView } from './components.ts';
 import { connection, installUrl, isCode, startServerConnect, takeState, type AppForm, type Connection } from './github.ts';
-import type { Admin } from './identity.ts';
+import { confirmAdmin, type Admin } from './identity.ts';
 import { ask, changeState, startChange } from './operations.ts';
 import type { Result } from './messages.ts';
+import type { Asking } from './people.ts';
 import { listServers, type ServerView } from './servers.ts';
 import { panelUrl } from './settings.ts';
 
-export type FirstSetup = Omit<Result<'setup.get'>, 'fresh' | 'recipient'> & {
+export type FirstSetup = Omit<Result<'setup.get'>, 'fresh'> & {
   installUrl: string | null; // of the server's app
   panel: Connection;
   save: ChangeView | null; // of this server's files, in git
+  mail: ChangeView | null; // of its mail server
+  aside: string[]; // steps that can wait, and do
+  recipient: string; // the server's public key
 };
 
 const find = async (db: Db, id: string): Promise<ServerView | undefined> => (await listServers(db, new Date())).find((one) => one.id === id);
@@ -24,12 +29,27 @@ export async function firstSetup(db: Db, serverId: string): Promise<FirstSetup |
   if (!server?.reachable || !server.report?.operations.includes('setup.get')) return null;
   const reply = await ask(serverId, 'setup.get', {});
   if (!reply.ok || !reply.result.fresh) return null;
-  const { fresh, recipient, ...setup } = reply.result;
-  const [panel, change] = await Promise.all([connection(db), newestChange(db, serverId)]);
-  return { ...setup, installUrl: /^[a-z0-9-]{1,100}$/.test(setup.app) ? installUrl(setup.app) : null, panel, save: change?.action === 'first-save' ? change : null };
+  const { fresh, ...setup } = reply.result;
+  const [panel, change, aside] = await Promise.all([connection(db), newestChange(db, serverId),
+    db.query<{ step: string }>('SELECT step FROM setup_steps WHERE server_id = $1 ORDER BY step', [serverId])]);
+  const of = (action: string) => (change?.action === action ? change : null);
+  return { ...setup, installUrl: /^[a-z0-9-]{1,100}$/.test(setup.app) ? installUrl(setup.app) : null, panel, save: of('first-save'), mail: of('email'), aside: aside.map(({ step }) => step) };
 }
 
 export const saveFirst = startFirstSave;
+
+// Puts a step off, or takes it up again. Nothing changes on the server.
+const WAITING = z.enum(['email', 'backups', 'apps', 'server']);
+export async function setAside(db: Db, asking: Asking, serverId: unknown, step: unknown, aside: boolean): Promise<{ refused?: string }> {
+  const admin = await confirmAdmin(asking.authorization, asking.accessToken);
+  if (typeof admin === 'string') return { refused: admin };
+  const id = z.uuid().safeParse(serverId);
+  const which = WAITING.safeParse(step);
+  if (!which.success || !id.success || !await find(db, id.data)) return { refused: 'bad_request' };
+  if (aside) await db.query('INSERT INTO setup_steps (server_id, step, set_aside_by, at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING', [id.data, which.data, admin.id, new Date()]);
+  else await db.query('DELETE FROM setup_steps WHERE server_id = $1 AND step = $2', [id.data, which.data]);
+  return {};
+}
 
 // Where GitHub's answer for the panel's app is shown: on the page of a server
 // that is being set up, or where the panel is connected otherwise.

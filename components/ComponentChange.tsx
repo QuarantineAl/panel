@@ -198,13 +198,14 @@ const OFF: Record<string, string> = {
   vpn: 'Nobody gets in through it any more, you included if you use it now. Everyone\'s profile stays, and works again once it is on.',
 };
 
+export const memory = (mb: number) => `about ${mb < 1000 ? `${mb} MB` : `${mb / 1000} GB`}`;
 const LITTLE = 2e9; // SigNoz needs 1.2 GB, and the rest must still fit
 function StartNote({ c, server }: { c: NodeView; server: ServerState }) {
-  if (c.name !== 'signoz') return c.start_note && <p className="warn">{c.start_note}</p>;
+  if (c.name !== 'signoz') return <>{c.memory > 0 && <p>It needs {memory(c.memory)} of memory.</p>}{c.start_note && <p className="warn">{c.start_note}</p>}</>;
   const free = server.host?.memory_available ?? LITTLE;
   return (
     <>
-      <p>It needs about 1.2 GB of memory.</p>
+      <p>It needs {memory(c.memory || 1200)} of memory.</p>
       {free < LITTLE && <p className="warn">{server.environment} has only {(free / 1e9).toFixed(1)} GB free. Other apps may get slow or stop.</p>}
     </>
   );
@@ -248,6 +249,7 @@ const DOING: Record<Action, [string, string, string]> = {
   secret: ['Saving the secret', 'Secret saved', 'Secret not saved'],
   'machine-add': ['Adding the program', 'Program added', 'Program not added'],
   'first-save': ['Saving the files of this server', 'Files saved', 'Files not saved'],
+  email: ['Setting up email', 'Email set up', 'Email not set up'],
   'secret-undo': ['Putting the secret back', 'Secret put back', 'Secret not put back'],
 };
 export const doing = ({ action }: ChangeView) => DOING[action][0];
