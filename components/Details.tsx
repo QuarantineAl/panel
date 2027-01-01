@@ -69,7 +69,8 @@ function Meter({ name, total, free }: { name: string; total: number; free: numbe
 }
 
 // The server itself, while no component is chosen.
-export function Overview({ server, current, now, onSelect, job }: Props) {
+const STEPS: Record<string, string> = { email: 'Email', backups: 'Backups', apps: 'First apps', server: 'Second server' };
+export function Overview({ server, current, now, onSelect, job, aside = [], onAside }: Props & { aside?: string[]; onAside?(): void }) {
   const change = job?.change?.result === null ? job.change : null;
   const bad = current ? server.components.filter(isBad) : [];
   return (
@@ -92,6 +93,15 @@ export function Overview({ server, current, now, onSelect, job }: Props) {
               <ChevronRight className="i" aria-hidden />
             </button>
           ))}
+        </div>
+      )}
+      {aside.length > 0 && (
+        <div className="sec">
+          <h3>Set aside</h3>
+          <button className="issue calm" onClick={onAside}>
+            <span>{aside.map((step) => STEPS[step]).join(', ')}<small>Show the list again</small></span>
+            <ChevronRight className="i" aria-hidden />
+          </button>
         </div>
       )}
       <div className="sec">

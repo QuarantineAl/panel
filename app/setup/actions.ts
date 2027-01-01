@@ -5,7 +5,7 @@ import type { AskedComponent } from '../../lib/components.ts';
 import { getDb } from '../../lib/db.ts';
 import { organizationName, type AppForm } from '../../lib/github.ts';
 import { confirmAdmin } from '../../lib/identity.ts';
-import { saveFirst, startServerApp } from '../../lib/setup.ts';
+import { saveFirst, setAside, startServerApp } from '../../lib/setup.ts';
 
 const asking = async () => {
   const sent = await headers();
@@ -18,6 +18,9 @@ export async function connectServer(serverId: string, organization: string): Pro
   if (typeof admin === 'string') return { problem: 'not_allowed' };
   const name = organizationName.safeParse(organization);
   return name.success ? startServerApp(getDb(), admin, z.uuid().parse(serverId), name.data) : { problem: 'bad_name' };
+}
+export async function aside(serverId: string, step: string, on: boolean): Promise<{ refused?: string }> {
+  return setAside(getDb(), await asking(), serverId, step, on === true);
 }
 export async function saveFiles(serverId: string): Promise<AskedComponent> {
   return saveFirst(getDb(), await asking(), serverId);

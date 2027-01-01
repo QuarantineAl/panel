@@ -6,7 +6,7 @@ const APPS = [
   { app: 'panel', title: 'Panel', open: false, note: '', roles: [{ key: 'panel:admin', title: 'Administrator' }] },
   { app: 'vpn', title: 'VPN', open: false, note: 'Taking the role away does not remove devices already set up. Do that in the VPN\'s own page.', roles: [{ key: 'vpn:access', title: 'Connect' }] },
 ];
-export const OPERATIONS = ['status', 'deploy.pending', 'settings.get', 'setup.get', 'github.create', 'github.connect', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set', 'machine.list', 'machine.grant', 'machine.revoke', 'machine.remove'];
+export const OPERATIONS = ['status', 'deploy.pending', 'settings.get', 'setup.get', 'github.create', 'github.connect', 'smtp.test', 'backup.set', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set', 'machine.list', 'machine.grant', 'machine.revoke', 'machine.remove'];
 
 const PENDING = {
   base: '1'.repeat(40), head: '2'.repeat(40), more: false,
@@ -93,7 +93,31 @@ function connectGitHub(world) {
   later(() => { Object.assign(setup, { git: 'connected', repository: 'QualiSoft/platform', job: { ...setup.job, state: 'done', step: '' } }); }, 3);
 }
 
+// The storage is tried, then the first backup. `refuse` stops the first. An
+// SFTP one lets the server in at the second try.
+async function setBackup(world, { sealed }) {
+  const { setup } = world;
+  if (setup.backup.last) return no('already_on');
+  // Loaded here: scripts/smoke.sh runs this file without any packages.
+  const address = sealed ? (await (await import('./fake-age.mjs')).open(sealed)).value : world.storage;
+  if (!address) return no('no_storage');
+  world.storage = address;
+  setup.job = { name: 'backup.set', state: 'running', step: 'storage', error: '' };
+  const later = (work, steps) => setTimeout(work, steps * world.stepMs);
+  later(() => {
+    if (world.refuse) setup.job = { ...setup.job, state: 'failed', error: world.refuse };
+    else if (address.startsWith('sftp:') && sealed) Object.assign(setup, { backup: { state: 'waiting', last: '', public_key: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDemoDemoDemoDemoDemoDemoDemoDemoDemoDemo quarantine-backup' }, job: { ...setup.job, state: 'done', step: '' } });
+    else {
+      Object.assign(setup, { backup: { state: 'on', last: '', public_key: '' }, job: { ...setup.job, step: 'backup' } });
+      later(() => { Object.assign(setup, { backup: { state: 'on', last: new Date().toISOString(), public_key: '' }, job: { ...setup.job, state: 'done', step: '' } }); }, 1);
+    }
+  }, 1);
+  return ok({ job: 'backup.set' });
+}
+
 function change(world, op, args) {
+  if (op === 'backup.set') return setBackup(world, args);
+  if (op === 'smtp.test') return world.setup.email ? ok() : no('no_mail_server');
   if (op === 'github.create') {
     if (args.organization !== 'QualiSoft') return no('github_owner');
     Object.assign(world.setup, { git: 'app', app: `server-${world.environment}-of-qualisoft` });

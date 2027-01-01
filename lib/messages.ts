@@ -79,6 +79,10 @@ export const CHANGES = {
   // The server's own app on GitHub. The code works once, and is never kept.
   'github.create': { args: z.object({ organization: z.string(), code: z.string() }), result: z.object({ slug: z.string().regex(/^[a-z0-9-]{1,100}$/) }) },
   'github.connect': { args: nothing, result: z.object({ job: shown }) },
+  // To the admin who asks: the panel fills in the address.
+  'smtp.test': { args: z.object({ email: emailSchema }), result: nothing },
+  // The storage's address, encrypted in the browser. Without it: the same once more.
+  'backup.set': { args: z.strictObject({ sealed: z.string().max(20_000).regex(/^[A-Za-z0-9+/]+=*$/).optional() }), result: z.object({ job: shown }) },
 };
 export type ReadOp = keyof typeof READS;
 export type Pending = z.infer<(typeof READS)['deploy.pending']['result']>;

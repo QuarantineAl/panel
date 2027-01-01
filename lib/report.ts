@@ -33,6 +33,7 @@ const component = z.object({
   lock: z.enum(['', 'always', 'platform', 'own', 'bucket', 'install']).catch('platform'),
   default_version: text.default(''),
   start_note: text.default(''),
+  memory: size.default(0), // about how many MB it uses, since platform 1.40.0; 0: unknown
   settings: z.boolean().default(false), // it declares some, since platform 1.35.0
   url: z.union([z.literal(''), z.url({ protocol: /^https$/, hostname: z.regexes.domain }).max(500)]),
   needs: z.array(name).max(50),

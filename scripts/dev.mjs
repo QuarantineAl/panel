@@ -99,6 +99,11 @@ export async function startDev({ port = 4400 } = {}) {
     github.world.onDone = async ({ inputs, conclusion }) => {
       if (conclusion !== 'success') return;
       if (inputs.action === 'first-save') { servers[inputs.environment].world.setup.git = 'saved'; return; }
+      if (inputs.action === 'email') {
+        servers[inputs.environment].world.mailPassword = (await open(JSON.parse(inputs.data).sealed)).value;
+        servers[inputs.environment].world.setup.email = true;
+        return;
+      }
       const one = servers[inputs.environment].component(inputs.app);
       servers[inputs.environment].report.changes.push(inputs.change_id);
       if (inputs.action === 'set') {

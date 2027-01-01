@@ -1,5 +1,5 @@
 'use client';
-import { Globe } from 'lucide-react';
+import { DatabaseBackup, Globe } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { NodeView, ServerState } from '../lib/view.ts';
 import { Tile } from './icons.tsx';
@@ -7,10 +7,10 @@ import { isBad, SHORT } from './labels.ts';
 import { boxIn, drawLines, relatedTo, type Box } from './lines.ts';
 import { glide, glow, OUT, ring, still } from './motion.ts';
 
-type Props = { server: ServerState; current: boolean; opening: boolean; selected: string | null; onSelect(name: string | null): void };
+type Props = { server: ServerState; current: boolean; opening: boolean; selected: string | null; onSelect(name: string | null): void; noBackups?(): void };
 
 // The server as a sealed box, with Traefik in its one opening.
-export function ServerMap({ server, current, opening, selected, onSelect }: Props) {
+export function ServerMap({ server, current, opening, selected, onSelect, noBackups }: Props) {
   const map = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const nodes = useRef(new Map<string, HTMLElement>());
@@ -121,6 +121,7 @@ export function ServerMap({ server, current, opening, selected, onSelect }: Prop
       <div className="wall">
         {opening && <svg className="draw" aria-hidden="true"><rect pathLength={1} /></svg>}
         <span className="addr">{server.domain}</span>
+        {noBackups && <button className="nobackup" onClick={noBackups}><DatabaseBackup className="i" aria-hidden />No backups</button>}
         <div className="gate">{components.filter((c) => c.category === 'entry').map(node)}</div>
         <div className="inside">
           <div>{group('Your apps', 'apps')}{group('Tools', 'tools')}{group('Off, ready to turn on', 'off')}</div>

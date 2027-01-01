@@ -44,6 +44,7 @@ const WHY_COMPONENT: Record<string, string> = {
   not_loaded: 'The app doesn\'t load its secrets file, so it would not get this. The lines its compose file needs are shown with its secrets.',
   not_encrypted: 'Your browser could not encrypt it, so nothing was sent. Try a newer browser.',
   programs_too_old: 'This server needs platform 1.37.0 or newer for this.',
+  steps_too_old: 'This server needs platform 1.40.0 or newer for this.',
   settings_too_old: 'This server needs platform 1.35.0 or newer to show its settings.',
   failed: 'It failed. The log on GitHub says why.',
   cancelled: 'It was stopped.',
@@ -90,6 +91,17 @@ const WHY_GITHUB: Record<string, string> = {
   already_connected: 'This server is already connected to a repository.',
   other_repository: 'The panel\'s app is installed on another repository than this server\'s. On GitHub, choose this server\'s repository only, then try again.',
   not_allowed: 'You are not a panel admin any more, or your session ended. Reload the page.',
+  mail_login: 'The mail server refused the name or the password.',
+  mail_unreachable: 'The mail server can\'t be reached at this address and port.',
+  mail_tls: 'The mail server offers no encryption on this port. Most use 587 or 465.',
+  mail_sender: 'The mail server doesn\'t send for this sender address.',
+  mail_recipient: 'The mail server refused your address.',
+  mail_refused: 'The mail server refused the message.',
+  no_mail_server: 'No mail server is set up.',
+  no_email: 'Your account has no email address, so there is nowhere to send it.',
+  already_on: 'Backups are on already. To use another storage, run "quarantine backup init" on the server.',
+  no_storage: 'There is no storage yet.',
+  bad_address: 'That is not the address of a storage that can be used.',
 };
 export function whyGitHub(code: string): ReactNode {
   if (code === 'not_manage') return <>This server doesn&apos;t let the panel set it up. On the server, as root: <code>quarantine panel access manage</code></>;
