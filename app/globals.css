@@ -180,7 +180,7 @@ aside{min-width:0}.below{display:none}
 .setup .grow{flex:1;min-width:0}.setup b{font-weight:600}.setup small{display:block;font-size:13px;color:var(--mute);overflow-wrap:anywhere}
 .setup .mark{display:grid;place-items:center;width:22px;height:22px;flex:none;border-radius:50%;border:1.5px solid var(--field)}
 .setup .done .mark{border-color:transparent;background:var(--success-soft);color:var(--success)}.setup .mark .i{width:14px;height:14px;stroke-width:2.5}
-.setup li:has(> .connect,> .row){flex-wrap:wrap}.setup .connect{flex-basis:100%;margin:4px 0 8px;padding:16px 20px;border-radius:12px;background:var(--canvas);border:1px solid var(--line)}
+.setup li:has(> .connect,> .row,> .why){flex-wrap:wrap}.setup .connect{flex-basis:100%;margin:4px 0 8px;padding:16px 20px;border-radius:12px;background:var(--canvas);border:1px solid var(--line)}
 .setup .connect li{align-items:flex-start;padding:14px 0}.setup .connect .row{margin-top:12px}.setup .connect .row:empty{display:none}
 .setup .who{max-width:420px;margin-bottom:6px}.setup .who label{font-weight:600}.setup .who .field{margin:6px 0;font-weight:400}
 .setup .connect .steps li{min-height:0;padding:0;border:0;align-items:center}
@@ -190,7 +190,7 @@ aside{min-width:0}.below{display:none}
 .setup .connect .act{margin-top:6px;padding-top:16px}
 .setup .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px 16px;margin:14px 0 10px;max-width:640px}.setup .fields .wide{grid-column:1/-1}.setup .fields .narrow .field{max-width:120px}
 .setup .fields label{font-weight:500}.setup .fields .field{margin-top:5px;font-weight:400}.setup .fields .why{margin-top:5px;font-size:13px;font-weight:400}
-.setup .connect form.sure .fields+p,.setup .connect>.mute{font-size:13px}.setup .connect>.cli{margin:12px 0}.setup li>.row{flex-basis:100%;padding-left:34px;align-items:center}.setup li>.row .why{margin:0}
+.setup .connect form.sure .fields+p,.setup .connect>.mute{font-size:13px}.setup .connect>.cli{margin:12px 0}.setup li>.row{flex-basis:100%;padding-left:34px;align-items:center}.setup li>.row .why{margin:0}.setup li>.why{flex-basis:100%;padding-left:34px;margin:0}
 .setup .connect form.sure{max-width:640px;margin:0}.setup .connect .along li{min-height:0;padding:6px 0;align-items:baseline;gap:10px}
 .setup .apps{margin-top:12px}.setup .apps li{min-height:0;padding:0}.setup .apps button{display:flex;align-items:center;gap:12px;width:100%;padding:10px 8px;border:0;background:none;border-radius:8px;text-align:left}.setup .apps button>small{flex:none}
 @media (hover:hover){.setup .apps button:hover{background:var(--surface)}}

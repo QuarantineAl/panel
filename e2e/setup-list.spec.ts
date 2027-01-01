@@ -149,6 +149,15 @@ test('email, backups and what can wait', async ({ page }) => {
   // What is left can wait, and the map says what is missing.
   Object.assign(world.setup, { backup: { state: 'off', last: '', public_key: '' }, job: null });
   await page.reload();
+  await page.route('**/*', (route) => (route.request().method() === 'POST' ? route.abort() : route.fallback()));
+  const wait = page.getByRole('button', { name: 'Later: Backups' });
+  await wait.focus();
+  await page.keyboard.press('Enter');
+  await expect(row('Backups').getByRole('alert')).toContainText('Check your connection', { timeout: 20_000 });
+  await expect(row('Backups')).toBeFocused();
+  await page.waitForTimeout(1_500); // the map comes in
+  await shot('not-set-aside'); await clean();
+  await page.unroute('**/*');
   for (const name of ['Backups', 'First apps', 'Second server']) {
     const later = page.getByRole('button', { name: `Later: ${name}` });
     if (await later.waitFor({ timeout: 10_000 }).then(() => true, () => false)) await later.click();
@@ -158,6 +167,7 @@ test('email, backups and what can wait', async ({ page }) => {
   await page.waitForTimeout(500);
   await shot('mark'); await clean();
   await page.getByRole('button', { name: 'No backups' }).click();
+  await expect(page.getByRole('heading', { name: 'Finish setting up QualiSoft' })).toBeFocused();
   await page.getByRole('button', { name: 'Take up Backups' }).click();
   await expect(page.getByRole('button', { name: 'Set up Backups' })).toBeVisible({ timeout: 20_000 });
 });

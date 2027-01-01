@@ -7,5 +7,11 @@ export function useAppForm(): { post(form: AppForm): void; sent: boolean; form: 
   const [sending, post] = useState<AppForm | null>(null);
   const element = useRef<HTMLFormElement>(null);
   useEffect(() => { if (sending) element.current!.submit(); }, [sending]);
+  // Back from GitHub, a browser can show this page as it was left.
+  useEffect(() => {
+    const back = (event: PageTransitionEvent) => { if (event.persisted) post(null); };
+    addEventListener('pageshow', back);
+    return () => removeEventListener('pageshow', back);
+  }, []);
   return { post, sent: sending !== null, form: sending && <form ref={element} action={sending.action} method="post" hidden><input type="hidden" name="manifest" value={sending.manifest} /></form> };
 }

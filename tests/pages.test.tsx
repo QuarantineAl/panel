@@ -210,6 +210,13 @@ describe('servers page', () => {
     await pass(0);
     expect(screen.getByRole('alert').textContent).toContain(text);
   });
+  test('a second server, and the panel did not answer: does not blame the role', async () => {
+    actions.addServer.mockRejectedValue(new Error('offline'));
+    page([PROD]);
+    fireEvent.click(node(/^Show the command/));
+    await pass(0);
+    expect(screen.getByRole('alert').textContent).toContain('Check your connection');
+  });
   test('a dev server that stopped while it joined can get another code', async () => {
     const half = { ...DEV, reachable: false, lastSeenAt: null };
     page([PROD, half]);

@@ -109,7 +109,7 @@ function Title({ text }: { text: string }) {
     if (last.current !== text) rise(h1.current!);
     last.current = text;
   }, [text]);
-  return <h1 ref={h1}>{text}</h1>;
+  return <h1 ref={h1} tabIndex={-1}>{text}</h1>;
 }
 
 // Beats once for every report that really arrived.

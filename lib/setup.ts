@@ -71,11 +71,18 @@ export async function homeAfterGitHub(db: Db, problem?: string | null): Promise<
 
 // --- the server's own app on GitHub ------------------------------------------------
 
-export async function startServerApp(db: Db, admin: Admin, serverId: string, organization: string): Promise<AppForm | { problem: string }> {
+// `replaces`: the app that the page showed. An old page must not make another
+// one, which would take the place of the one that is in use.
+export async function startServerApp(db: Db, admin: Admin, serverId: string, organization: string, replaces = ''): Promise<AppForm | { problem: string }> {
   const server = await find(db, serverId);
   if (!server?.reachable || !server.report) return { problem: 'not_reachable' };
   if (!server.report.operations.includes('github.create')) return { problem: 'too_old' };
   if (server.report.access !== 'manage') return { problem: 'not_manage' };
+  const now = await ask(serverId, 'setup.get', {});
+  if (!now.ok) return { problem: now.code };
+  const { fresh, git, app } = now.result;
+  if (!fresh || (git !== 'local' && git !== 'app')) return { problem: 'already_connected' };
+  if ((git === 'app' ? app : '') !== replaces) return { problem: 'app_changed' };
   return startServerConnect(db, admin, organization, server);
 }
 

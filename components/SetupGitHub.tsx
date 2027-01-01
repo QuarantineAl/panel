@@ -109,7 +109,7 @@ export function SetupGitHub({ server, setup, now, problem: first, refresh }: Pro
             <>{setup.installUrl && <><a className={`btn ${failed ? '' : 'main'}`} href={setup.installUrl}>Install it on GitHub</a>
               <button className={`btn ${failed ? 'main' : ''}`} disabled={waiting} onClick={check}>{failed ? 'Check again' : 'I installed it'}</button></>}
               <button className="btn quiet" disabled={waiting} onClick={() => { setOver(true); setProblem(undefined); }}>Start over</button></>
-          ) : <button className="btn main" disabled={waiting || !valid} onClick={() => create(() => connectServer(id, organization))}>Connect {env}</button>}>
+          ) : <button className="btn main" disabled={waiting || !valid} onClick={() => create(() => connectServer(id, organization, git === 'app' ? setup.app : ''))}>Connect {env}</button>}>
           {connected ? 'It reads the repository and runs its workflows.'
             : running ? <span role="status" className="doing"><LoaderCircle className="i" aria-hidden />{DOING[job.step] ?? 'Connecting'}…</span>
             : installing ? `The app is created. Install it on ${shared ?? 'your platform repository'} only. GitHub shows what it may do: read the code, and manage runners.`
@@ -123,6 +123,7 @@ export function SetupGitHub({ server, setup, now, problem: first, refresh }: Pro
               <button className="btn" disabled={waiting} onClick={() => run(checkGitHub)}>I installed it</button></>
           ) : <button className="btn main" disabled={waiting} onClick={() => create(() => connectGitHub(repository.split('/')[0]))}>Connect the panel</button>}>
           {panel.state === 'ready' ? 'It starts your workflows, and can\'t change files.'
+            : connected && !panel.possible ? 'The panel has no PANEL_ENCRYPTION_KEY, so it can\'t keep its app\'s key safe. Deploy the server it runs on again: that makes one.'
             : panel.state === 'created' && connected ? 'The app is created. Install it on your platform repository only.'
             : 'One more app, so that changes you make here are saved on GitHub.'}
         </Step>
