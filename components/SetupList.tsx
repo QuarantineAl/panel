@@ -72,7 +72,7 @@ export function SetupList({ server, servers, org, now, problem, state: { setup, 
           below={connecting && <SetupGitHub server={server} setup={setup} now={now} problem={problem} refresh={refresh} />}>
           {saved ? setup.repository : <>This server has the only copy of its settings. On GitHub they are safe, and a merge deploys.</>}
         </Row>
-        <Row name="Email" {...row('email')} guide={more ? undefined : 'guides/organizations/start.md#7-set-up-email-in-zitadel'} onOpen={more && manage && saved && !mailing ? open('email') : undefined}
+        <Row name="Email" {...row('email')} guide={more ? undefined : 'guides/organizations/by-hand.md#7-set-up-email-in-zitadel'} onOpen={more && manage && saved && !mailing ? open('email') : undefined}
           below={mailing ? <Email server={server} setup={setup} org={org} now={now} refresh={refresh} onClose={close} /> : done.email && more && manage && <TestMail server={server} />}>
           {done.email ? 'Invitations are sent.' : <>Without it nobody gets an invitation. {more && !saved && first}</>}
         </Row>
