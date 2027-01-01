@@ -87,12 +87,16 @@ export async function startDev({ port = 4400 } = {}) {
       const world = Object.assign(demoPeople(), { recipient: RECIPIENT, environment: name });
       const host = await startFakeHost(join(folder, 's'), 'ok', report, world);
       stops.push(() => host.close());
-      const code = await createJoinCode(db, { id: 'dev', email: null }, new Date());
-      const reply = await fetch(`http://127.0.0.1:${inner}/agent/v1/join`, { method: 'POST', body: JSON.stringify({ code, environment: name, domain }) });
-      const address = `http://localhost:${inner}`;
-      writeFileSync(join(folder, 'panels.json'), JSON.stringify([{ ...(await reply.json()), panel: address, url: address }]));
+      // As `quarantine panel join` does it. Says what the panel answered.
+      const joinPanel = async (code) => {
+        const reply = await fetch(`http://127.0.0.1:${inner}/agent/v1/join`, { method: 'POST', body: JSON.stringify({ code, environment: name, domain }) });
+        const address = `http://localhost:${inner}`;
+        if (reply.ok) writeFileSync(join(folder, 'panels.json'), JSON.stringify([{ ...(await reply.json()), panel: address, url: address }]));
+        return reply.status;
+      };
+      await joinPanel(await createJoinCode(db, { id: 'dev', email: null }, new Date()));
       const startAgent = () => run('agent', root, ['agent/main.ts'], { PANEL_API_SOCKET: join(folder, 's'), PANELS_FILE: join(folder, 'panels.json') });
-      servers[name] = { report, world, startAgent, stopAgent: startAgent(), component: (n) => report.components.find((c) => c.name === n) };
+      servers[name] = { report, world, joinPanel, startAgent, stopAgent: startAgent(), component: (n) => report.components.find((c) => c.name === n) };
     }
     // What a run that worked changes on its server.
     const undone = new Map();

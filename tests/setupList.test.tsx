@@ -103,6 +103,26 @@ test('back after closing the browser: goes on where the server is', async () => 
   expect(actions.connectGitHub).toHaveBeenCalledWith('QualiSoft'); // not asked again
 });
 
+test('a second server goes into the repository that is there', async () => {
+  await show({ ...FIRST, panel: READY }, { over: { ...CAN, environment: 'dev' }, servers: 2 });
+  expect(screen.getByRole('heading', { name: 'Finish setting up dev' })).toBeTruthy();
+  await press('Connect GitHub');
+  expect(step('Create the repository').textContent).toContain('Done');
+  expect(step('Create the repository').textContent).toContain('QualiSoft/platform');
+  expect(step('Connect the panel').textContent).toContain('Done');
+  expect(screen.queryByLabelText('Your organization on GitHub')).toBeNull();
+  actions.connectServer.mockResolvedValue({ problem: 'not_allowed' });
+  await press('Connect dev');
+  expect(actions.connectServer).toHaveBeenCalledWith('one', 'QualiSoft');
+  cleanup();
+  await show({ ...FIRST, panel: READY, git: 'app', app: 'a', installUrl: 'https://github.example/install' }, { over: { ...CAN, environment: 'dev' }, servers: 2 });
+  expect(step('Connect this server').textContent).toContain('on QualiSoft/platform only');
+  await press('Start over');
+  expect(screen.queryByLabelText('Your organization on GitHub')).toBeNull();
+  await press('Connect dev');
+  expect(actions.connectServer).toHaveBeenLastCalledWith('one', 'QualiSoft');
+});
+
 test('connecting this server: its steps, and why it stopped', async () => {
   const job = { name: 'github.connect', state: 'running', step: 'repository', error: '' } as const;
   await show({ ...FIRST, git: 'app', app: 'a', installUrl: 'https://github.example/install', job }, { over: CAN });

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { getDb } from '../../lib/db.ts';
 import { disconnect, finishInstall, organizationName, startConnect } from '../../lib/github.ts';
 import { confirmAdmin, verifyAdmin, type Admin } from '../../lib/identity.ts';
+import { newServer, type NoServer } from '../../lib/secondServer.ts';
 import { createJoinCode, revokeServer } from '../../lib/servers.ts';
 
 async function admin(): Promise<Admin> {
@@ -19,13 +20,18 @@ export async function newJoinCode(): Promise<string> {
   return createJoinCode(getDb(), actor, new Date());
 }
 
+export async function addServer(domain: string): Promise<{ command: string; code: string } | { problem: NoServer | 'not_allowed' }> {
+  const actor = await sureAdmin();
+  return actor ? newServer(getDb(), actor, domain, new Date()) : { problem: 'not_allowed' };
+}
+
 export async function removeServer(id: string): Promise<void> {
   const actor = await admin();
   await revokeServer(getDb(), z.uuid().parse(id), actor, new Date());
   revalidatePath('/servers');
 }
 
-// GitHub gets the panel's app, so the role must be there right now.
+// For what reaches further than this page, the role must be there right now.
 async function sureAdmin(): Promise<Admin | null> {
   const sent = await headers();
   const who = await confirmAdmin(sent.get('authorization'), sent.get('x-forwarded-access-token'));

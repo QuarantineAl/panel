@@ -32,7 +32,8 @@ export async function joinServer(
 ): Promise<{ id: string; token: string } | null> {
   return db.transaction(async (query) => {
     const [used] = await query<Admin>(
-      'UPDATE join_codes SET used_at = $2 WHERE code_hash = $1 AND used_at IS NULL AND expires_at > $2 RETURNING created_by AS id, created_by_email AS email', [hash(code), now]);
+      `UPDATE join_codes SET used_at = $2 WHERE code_hash = $1 AND used_at IS NULL AND expires_at > $2
+         AND (environment IS NULL OR environment = $3) RETURNING created_by AS id, created_by_email AS email`, [hash(code), now, environment]);
     if (!used) return null;
     const token = randomBytes(32).toString('base64url');
     // Joining again keeps the server and ends its old token.

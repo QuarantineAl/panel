@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+
+- Add a dev server beside prod from the Servers page: type its address, and the page shows one command for the empty server and a code that works once, for an hour. The server shows up by itself, and its own list says what is left.
+- A second server's files go into the repository that is already connected. Only the app that lets this server read it is new.
+- Needs platform 1.41.0.
+
 ## 0.11.0
 
 - Set up email on a new server from the first page. Your browser encrypts the password for your server, which tries the mail server with a real message before anything is saved. A button sends you a test message.
