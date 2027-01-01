@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.2
+
+Small things in the list of a new server.
+
+- "Cancel" closes the form for email or backups after it failed.
+- An old page can't create a second app on GitHub, for a server or for the panel.
+- When it is unclear whether a test message or a backup worked, the page no longer points to GitHub.
+- Without its encryption key, the panel says why it can't be connected.
+- An SFTP storage whose first backup failed no longer asks for the server's key again.
+- "Later" says why it did not work. A lost connection is not reported as a lost role.
+- The keyboard stays where you were after Connect, Choose, Later and Take up.
+- After the browser's Back from GitHub, the button works again.
+
 ## 0.12.1
 
 What one review of the whole first setup found.

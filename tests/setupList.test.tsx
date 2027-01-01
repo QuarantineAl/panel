@@ -86,7 +86,7 @@ test('the form on GitHub is filled in, for the organization that was typed', asy
   expect(Object.fromEntries(link.searchParams)).toMatchObject({ owner: 'QualiSoft', name: 'platform', visibility: 'private', template_owner: 'QuarantineAl', template_name: 'platform-starter' });
   actions.connectServer.mockResolvedValue({ problem: 'not_allowed' });
   await press('Connect prod');
-  expect(actions.connectServer).toHaveBeenCalledWith('one', 'QualiSoft');
+  expect(actions.connectServer).toHaveBeenCalledWith('one', 'QualiSoft', '');
   expect(screen.getByRole('alert').textContent).toContain('not a panel admin');
 });
 
@@ -113,14 +113,14 @@ test('a second server goes into the repository that is there', async () => {
   expect(screen.queryByLabelText('Your organization on GitHub')).toBeNull();
   actions.connectServer.mockResolvedValue({ problem: 'not_allowed' });
   await press('Connect dev');
-  expect(actions.connectServer).toHaveBeenCalledWith('one', 'QualiSoft');
+  expect(actions.connectServer).toHaveBeenCalledWith('one', 'QualiSoft', '');
   cleanup();
   await show({ ...FIRST, panel: READY, git: 'app', app: 'a', installUrl: 'https://github.example/install' }, { over: { ...CAN, environment: 'dev' }, servers: 2 });
   expect(step('Connect this server').textContent).toContain('on QualiSoft/platform only');
   await press('Start over');
   expect(screen.queryByLabelText('Your organization on GitHub')).toBeNull();
   await press('Connect dev');
-  expect(actions.connectServer).toHaveBeenLastCalledWith('one', 'QualiSoft');
+  expect(actions.connectServer).toHaveBeenLastCalledWith('one', 'QualiSoft', 'a');
 });
 
 test('connecting this server: its steps, and why it stopped', async () => {
@@ -405,4 +405,109 @@ test('no grey button without a reason: email and SFTP', async () => {
   expect(screen.getByText(/without a port/)).toBeTruthy();
   expect(screen.getByText(/user's name/)).toBeTruthy();
   expect(screen.getByText(/A folder looks like/)).toBeTruthy();
+});
+
+// --- the small things from the review ----------------------------------------------
+const MAIL = { ...SAVE, id: 'm', app: 'zitadel', action: 'email', failedStep: 'allow', again: false } as NonNullable<FirstSetup['mail']>;
+
+test('Cancel closes a form that failed, and only that one', async () => {
+  const job = { name: 'backup.set', state: 'failed', step: 'storage', error: 'no such host' } as const;
+  await show({ ...SAVED, mail: MAIL, job }, { over: { ...ALL, environment: 'dev' } });
+  const cancel = (name: string) => act(async () => { fireEvent.click(within(row(name)).getByRole('button', { name: 'Cancel' })); });
+  await cancel('Email');
+  expect(within(row('Email')).queryByLabelText('Port')).toBeNull();
+  expect(within(row('Backups')).getByLabelText('Kind of storage')).toBeTruthy();
+  await cancel('Backups');
+  expect(within(row('Backups')).queryByLabelText('Kind of storage')).toBeNull();
+  await press('Set up Email');
+  expect(within(row('Email')).getByLabelText('Port')).toBeTruthy();
+});
+
+test('a test message that ended unclear does not point to GitHub', async () => {
+  await show({ ...SAVED, email: true }, { over: ALL });
+  actions.change.mockRejectedValueOnce(new Error('offline'));
+  await press('Send me a test message');
+  expect(screen.getByRole('alert').textContent).toContain("can't tell whether this worked");
+  expect(screen.getByRole('alert').textContent).not.toContain('GitHub');
+});
+
+test('a panel without a key of its own says why it can not be connected', async () => {
+  await show({ ...FIRST, git: 'connected', repository: 'QualiSoft/platform', panel: { state: 'none', repository: null, installUrl: null, possible: false } }, { over: CAN });
+  expect(screen.queryByRole('button', { name: 'Connect the panel' })).toBeNull();
+  expect(step('Connect the panel').textContent).toContain('PANEL_ENCRYPTION_KEY');
+});
+
+test('SFTP that let the server in, but the first backup failed: no key to add', async () => {
+  const backup = { state: 'waiting', last: '', public_key: 'ssh-ed25519 AAAA' } as const;
+  const job = { name: 'backup.set', state: 'failed', step: 'backup', error: 'no space left' } as const;
+  await show({ ...SAVED, backup, job }, { over: ALL });
+  expect(screen.queryByText('ssh-ed25519 AAAA')).toBeNull();
+  expect(row('Backups').textContent).not.toContain("doesn't know this server");
+  expect(screen.getByRole('alert').textContent).toContain('No space left');
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  cleanup();
+  await show({ ...SAVED, backup, job: { ...job, step: 'storage' } }, { over: ALL });
+  expect(screen.getByText('ssh-ed25519 AAAA')).toBeTruthy();
+});
+
+test.each([
+  ['the role is gone', () => actions.aside.mockResolvedValueOnce({ refused: 'no-role' } as never), 'not a panel admin'],
+  ['no connection', () => actions.aside.mockRejectedValueOnce(new Error('offline')), "didn't answer"],
+])('Later says why it did not work: %s', async (_, fail, text) => {
+  await show(SAVED, { over: ALL });
+  fail();
+  await press('Later: Email');
+  expect(within(row('Email')).getByRole('alert').textContent).toContain(text);
+  await press('Later: Email');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('the keyboard stays in the row that was pressed', async () => {
+  await show(FIRST, { over: CAN });
+  await press('Connect GitHub');
+  expect(document.activeElement).toBe(row('GitHub'));
+  cleanup();
+  await show(SAVED, { over: { ...ALL, environment: 'dev' } });
+  await press('Choose First apps');
+  expect(document.activeElement).toBe(row('First apps'));
+  await press('Later: Second server');
+  expect(document.activeElement).toBe(row('Second server'));
+  await press('Set up Email');
+  expect(document.activeElement).toBe(screen.getByLabelText('Address of the mail server'));
+  cleanup();
+  await show({ ...SAVED, aside: ['email'] }, { over: ALL });
+  await press('Take up Email');
+  expect(document.activeElement).toBe(row('Email'));
+});
+
+test('the list that is shown again gets the keyboard', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ setup: { ...SAVED, aside: ['email', 'backups', 'apps', 'server'] } })));
+  const list = (reopened: boolean) => <List server={{ ...server, ...ALL }} servers={1} org="Example" now={NOW.getTime()} reopened={reopened} />;
+  const page = render(list(false));
+  await act(async () => {});
+  await act(async () => { page.rerender(list(true)); });
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Finish setting up Example' }));
+});
+
+test("the browser's Back from GitHub: the button works again", async () => {
+  const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
+  await show({ ...FIRST, panel: READY }, { over: CAN });
+  await press('Connect GitHub');
+  actions.connectServer.mockResolvedValue({ action: 'https://github.example/new', manifest: '{}' });
+  await press('Connect prod');
+  const button = () => screen.getByRole('button', { name: 'Connect prod' }) as HTMLButtonElement;
+  expect(submit).toHaveBeenCalledOnce();
+  expect(button().disabled).toBe(true);
+  await act(async () => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })); });
+  expect(button().disabled).toBe(false);
+  submit.mockRestore();
+});
+
+test('the page says which app it knew, so that no second one is made', async () => {
+  await show({ ...FIRST, panel: READY, git: 'app', app: 'server-prod', installUrl: 'https://github.example/install' }, { over: CAN });
+  await press('Start over');
+  actions.connectServer.mockResolvedValue({ problem: 'app_changed' });
+  await press('Connect prod');
+  expect(actions.connectServer).toHaveBeenCalledWith('one', 'QualiSoft', 'server-prod');
+  expect(screen.getByRole('alert').textContent).toContain('in the meantime');
 });

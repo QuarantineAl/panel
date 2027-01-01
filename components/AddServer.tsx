@@ -1,9 +1,10 @@
 'use client';
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { addServer } from '../app/servers/actions.ts';
 import type { NoServer } from '../lib/secondServer.ts';
 import { Command } from './Copy.tsx';
+import { whyGitHub } from './why.tsx';
 
 const WHY: Record<NoServer | 'not_allowed', string> = {
   bad_address: 'An address looks like dev.qualisoft.example.',
@@ -21,7 +22,7 @@ export function AddServer({ servers }: Props) {
   const prod = servers.find(({ environment }) => environment === 'prod');
   const [typed, setTyped] = useState(prod ? `dev.${prod.domain}` : '');
   const [made, setMade] = useState<{ command: string; code: string } | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<ReactNode>(null);
   const [busy, setBusy] = useState(false);
   // One that was never heard of stopped while it joined, and needs another code.
   const there = servers.some(({ environment, lastSeenAt }) => environment === 'dev' && lastSeenAt !== null);
@@ -33,7 +34,7 @@ export function AddServer({ servers }: Props) {
     try {
       const next = await addServer(typed);
       if ('problem' in next) setProblem(WHY[next.problem]); else setMade(next);
-    } catch { setProblem(WHY.not_allowed); }
+    } catch { setProblem(whyGitHub('panel_silent')); }
     setBusy(false);
   }
 

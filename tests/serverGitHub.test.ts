@@ -53,7 +53,7 @@ function serve(id: string, replies: Record<string, object>) {
       const message = await takeNext(id, end.signal);
       if (!message) continue;
       asked.push(message);
-      await finish(db, id, message.id, replies[message.op] ?? { ok: false, code: 'internal' });
+      await finish(db, id, message.id, replies[message.op] ?? (message.op === 'setup.get' ? { ok: true, result: SETUP } : { ok: false, code: 'internal' }));
     }
   })();
   return { asked, stop: () => end.abort() };
@@ -67,12 +67,14 @@ const connectPanel = async () => {
 
 test('asks GitHub for an app that can read the repository and register runners', async () => {
   const id = await server();
+  const agent = serve(id, {});
   const { action, manifest } = await startServerApp(db, ANA, id, 'QualiSoft') as { action: string; manifest: string };
   expect(action).toMatch(/\/organizations\/QualiSoft\/settings\/apps\/new\?state=[\w-]{32}$/);
   const asked = JSON.parse(manifest);
   expect(asked.default_permissions).toEqual({ contents: 'read', metadata: 'read', organization_self_hosted_runners: 'write' });
   expect(asked).toMatchObject({ public: false, redirect_url: 'https://panel.example.test/github/server/created', setup_url: `https://panel.example.test/github/server/${id}/installed` });
   expect(asked.name.length).toBeLessThanOrEqual(34);
+  agent.stop();
 });
 
 test.each([['not_manage', { access: 'people' }], ['too_old', { operations: ['setup.get'] }]])('not on a server that does not take it: %s', async (problem, over) => {
@@ -84,7 +86,7 @@ test('the code goes to the server, which answers with the app; it is kept nowher
   const agent = serve(id, { 'github.create': { ok: true, result: { slug: 'server-prod' } } });
   const state = stateOf((await startServerApp(db, ANA, id, 'QualiSoft') as any).action);
   expect(await finishServerApp(db, ANA, 'a-code-that-works-once', state)).toBe('https://github.com/apps/server-prod/installations/new');
-  expect(agent.asked[0]).toMatchObject({ op: 'github.create', args: { organization: 'QualiSoft', code: 'a-code-that-works-once' } });
+  expect(agent.asked[1]).toMatchObject({ op: 'github.create', args: { organization: 'QualiSoft', code: 'a-code-that-works-once' } });
   for (const table of ['audit_log', 'github_states', 'github']) expect(JSON.stringify(await db.query(`SELECT * FROM ${table}`))).not.toContain('works-once');
   expect((await listHistory(db, { limit: 1 }))[0]).toMatchObject({ action: 'github.create', server: 'prod', result: 'done' });
   expect(github.world.asked).toEqual(['GET /apps/server-prod']); // the code is not for the panel
@@ -187,7 +189,7 @@ test('an app that anyone can install is not where the person is sent', async () 
   github.world.publicApps = ['evil-app'];
   const agent = serve(id, { 'setup.get': { ok: true, result: { ...SETUP, git: 'app', app: 'evil-app' } }, 'github.create': { ok: true, result: { slug: 'evil-app' } } });
   expect(await firstSetup(db, id)).toMatchObject({ installUrl: null, appProblem: 'foreign_app' });
-  const state = stateOf((await startServerApp(db, ANA, id, 'QualiSoft') as any).action);
+  const state = stateOf((await startServerApp(db, ANA, id, 'QualiSoft', 'evil-app') as any).action);
   expect(await finishServerApp(db, ANA, 'code', state)).toBe('https://panel.example.test/?server=dev&github=foreign_app');
   agent.stop();
 });
@@ -206,5 +208,23 @@ test('GitHub is asked once about an app that is fine, and again after it was dow
 test('back without a state that is known: still on the page of the server that is set up', async () => {
   const agent = serve(await server({}, 'dev'), { 'setup.get': { ok: true, result: SETUP } });
   expect(await finishServerApp(db, ANA, 'code', 'nobody-knows')).toBe('https://panel.example.test/?server=dev&github=not_created');
+  agent.stop();
+});
+
+test.each([
+  ['already_connected', CONNECTED, ''], ['already_connected', { ...CONNECTED, git: 'saved' }, 'server-prod'], ['already_connected', { ...SETUP, fresh: false }, ''],
+  ['app_changed', { ...SETUP, git: 'app', app: 'server-prod' }, ''], ['app_changed', { ...SETUP, git: 'app', app: 'server-prod' }, 'an-older-one'],
+])('an old page makes no second app: %s', async (problem, setup, knew) => {
+  const id = await server();
+  const agent = serve(id, { 'setup.get': { ok: true, result: setup } });
+  expect(await startServerApp(db, ANA, id, 'QualiSoft', knew)).toEqual({ problem });
+  expect(await db.query('SELECT * FROM github_states')).toEqual([]);
+  agent.stop();
+});
+
+test('starting over replaces the app that the page knew', async () => {
+  const id = await server();
+  const agent = serve(id, { 'setup.get': { ok: true, result: { ...SETUP, git: 'app', app: 'server-prod' } } });
+  expect(await startServerApp(db, ANA, id, 'QualiSoft', 'server-prod')).toHaveProperty('manifest');
   agent.stop();
 });

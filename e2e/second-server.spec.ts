@@ -10,7 +10,10 @@ test.afterAll(() => dev?.stop());
 test('a dev server beside prod, up to its first save', async ({ page }) => {
   const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/second-${name}.png`, fullPage: true }); };
   const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  const clean = async () => expect((await new AxeBuilder({ page }).analyze()).violations.map(({ id, nodes }) => `${id} ${nodes[0].html}`)).toEqual([]);
+  const clean = async () => {
+    await expect(page).toHaveTitle(/platform/); // each refresh of this page puts it in again
+    expect((await new AxeBuilder({ page }).analyze()).violations.map(({ id, nodes }) => `${id} ${nodes[0].html}`)).toEqual([]);
+  };
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${dev.url}/servers`);
   await page.getByLabel(/organization/i).fill('QualiSoft');

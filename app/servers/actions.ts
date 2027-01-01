@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { z } from 'zod';
 import { getDb } from '../../lib/db.ts';
-import { disconnect, finishInstall, organizationName, startConnect } from '../../lib/github.ts';
+import { connection, disconnect, finishInstall, organizationName, startConnect } from '../../lib/github.ts';
 import { confirmAdmin, verifyAdmin, type Admin } from '../../lib/identity.ts';
 import { newServer, type NoServer } from '../../lib/secondServer.ts';
 import { createJoinCode, revokeServer } from '../../lib/servers.ts';
@@ -40,6 +40,8 @@ async function sureAdmin(): Promise<Admin | null> {
 export async function connectGitHub(organization: string): Promise<{ action: string; manifest: string } | { problem: string }> {
   const actor = await sureAdmin();
   if (!actor) return { problem: 'not_allowed' };
+  // An old page: a second app would take the first one's place.
+  if ((await connection(getDb())).state !== 'none') return { problem: 'panel_connected' };
   const name = organizationName.safeParse(organization);
   return name.success ? startConnect(getDb(), actor, name.data) : { problem: 'bad_name' };
 }

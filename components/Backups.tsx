@@ -15,6 +15,10 @@ const DOING: Record<string, string> = { storage: 'Trying the storage', backup: '
 const JOB = 'backup.set';
 const sentence = (text: string) => `${text[0].toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`;
 
+// An SFTP storage that doesn't know this server yet. Until a first backup was
+// made the server can't tell, but a job that came as far as the backup can.
+export const waitsForKey = ({ backup, job }: FirstSetup): boolean => backup.state === 'waiting' && !(job?.name === 'backup.set' && job.step === 'backup');
+
 // Where the backups go. The address can hold a password, so it is encrypted
 // here, for the server. It goes straight there, not through git.
 export function Backups({ server, setup, now, refresh, onClose }: Props) {
@@ -45,7 +49,7 @@ export function Backups({ server, setup, now, refresh, onClose }: Props) {
   const alert = (problem || failed) && <p className="why" role="alert">{problem ? whyGitHub(problem === 'not_allowed' ? 'not_manage' : problem) : sentence(failed!)}</p>;
   if (running) return <div className="connect"><p role="status" className="doing"><LoaderCircle className="i" aria-hidden />{DOING[job.step] ?? 'Starting'}…</p></div>;
   if (backup.state !== 'off' && !other) {
-    const shut = backup.state === 'waiting';
+    const shut = waitsForKey(setup);
     return (
       <div className="connect">
         {shut ? (

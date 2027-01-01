@@ -5,13 +5,14 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { aside as setAside } from '../app/setup/actions.ts';
 import type { FirstSetup } from '../lib/setup.ts';
 import type { NodeView, ServerState } from '../lib/view.ts';
-import { Backups } from './Backups.tsx';
+import { Backups, waitsForKey } from './Backups.tsx';
 import { memory } from './ComponentChange.tsx';
 import { Command } from './Copy.tsx';
 import { Email, TestMail } from './Email.tsx';
 import { Tile } from './icons.tsx';
 import { SetupGitHub } from './SetupGitHub.tsx';
 import { span } from './time.ts';
+import { whyGitHub } from './why.tsx';
 
 const GUIDE = 'https://github.com/QuarantineAl/platform/blob/main/docs/site/';
 
@@ -39,7 +40,15 @@ type Props = { server: ServerState; servers: number; org: string; now: number; p
 export function SetupList({ server, servers, org, now, problem, state: { setup, refresh }, reopened = false, onSelect }: Props) {
   const [opened, setOpened] = useState<string | null>(problem === undefined ? null : 'github');
   const [moving, setMoving] = useState(false);
-  if (!setup || (isOver(setup, server, servers) && !reopened)) return null;
+  const [stuck, setStuck] = useState<{ step: string; why: string } | null>(null); // "Later" that did not work
+  const [closed, setClosed] = useState<string[]>([]); // failures whose form was closed
+  const title = useRef<HTMLHeadingElement>(null);
+  const moved = useRef(false);
+  const over = !setup || (isOver(setup, server, servers) && !reopened);
+  // The button that was pressed is gone with the list, or before it came.
+  useEffect(() => { if (reopened) title.current?.focus({ preventScroll: true }); }, [reopened]);
+  useEffect(() => { if (over && moved.current) document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true }); }, [over]);
+  if (over) return null;
   const { backup, job } = setup;
   const done = doneOf(setup, server, servers);
   const saved = done.github;
@@ -48,24 +57,32 @@ export function SetupList({ server, servers, org, now, problem, state: { setup, 
   const manage = server.access === 'manage';
   const may = able && manage;
   const connecting = may && !saved && (opened === 'github' || setup.git !== 'local');
-  const mailing = more && manage && saved && !done.email && (opened === 'email' || (setup.mail !== null && setup.mail.result !== 'done'));
-  const storing = more && manage && !done.backups && (opened === 'backups' || backup.state !== 'off' || (job?.name === 'backup.set' && job.state !== 'done'));
+  const mailing = more && manage && saved && !done.email && (opened === 'email' || (setup.mail !== null && setup.mail.result !== 'done' && !closed.includes(setup.mail.id)));
+  const failure = `${job?.name} ${job?.state} ${job?.error}`; // a job has no number
+  const storing = more && manage && !done.backups && (opened === 'backups' || backup.state !== 'off' || (job?.name === 'backup.set' && job.state !== 'done' && !closed.includes(failure)));
   const first = 'Connect GitHub first: it is saved there.';
-  const close = () => setOpened(null);
+  const close = (step: string, which?: string) => {
+    setOpened((now) => (now === step ? null : now));
+    if (which) setClosed((old) => [...old, which]);
+  };
 
   async function move(step: string, aside: boolean) {
     setMoving(true);
-    try { await setAside(server.id, step, aside); } catch { /* the list shows how it is */ }
-    if (aside) close();
+    setStuck(null);
+    moved.current = true;
+    let why: string | undefined;
+    try { why = (await setAside(server.id, step, aside)).refused; } catch { why = 'panel_silent'; }
+    if (why) setStuck({ step, why: { 'no-role': 'not_allowed', 'no-login': 'not_allowed', bad_request: 'not_reachable' }[why] ?? why });
+    else if (aside) close(step);
     await refresh();
     setMoving(false);
   }
   // What each row that can wait has in common.
-  const row = (step: string) => ({ done: done[step], aside: setup.aside.includes(step), busy: moving, onAside: (aside: boolean) => move(step, aside) });
+  const row = (step: string) => ({ done: done[step], aside: setup.aside.includes(step), busy: moving, problem: stuck?.step === step ? stuck.why : undefined, onAside: (aside: boolean) => move(step, aside) });
   const open = (step: string) => () => setOpened(step);
   return (
     <section className="setup" aria-labelledby="setup">
-      <h2 id="setup">Finish setting up {server.environment === 'prod' ? org : server.environment}</h2>
+      <h2 id="setup" ref={title} tabIndex={-1}>Finish setting up {server.environment === 'prod' ? org : server.environment}</h2>
       <ol>
         <Row name="Server" done>{server.domain}</Row>
         <Row name="GitHub" done={saved} guide={able ? undefined : 'cli/setup.md#after-setup'} action="Connect" onOpen={may && !connecting ? open('github') : undefined}
@@ -73,13 +90,13 @@ export function SetupList({ server, servers, org, now, problem, state: { setup, 
           {saved ? setup.repository : <>This server has the only copy of its settings. On GitHub they are safe, and a merge deploys.</>}
         </Row>
         <Row name="Email" {...row('email')} guide={more ? undefined : 'guides/organizations/by-hand.md#7-set-up-email-in-zitadel'} onOpen={more && manage && saved && !mailing ? open('email') : undefined}
-          below={mailing ? <Email server={server} setup={setup} org={org} now={now} refresh={refresh} onClose={close} /> : done.email && more && manage && <TestMail server={server} />}>
+          below={mailing ? <Email server={server} setup={setup} org={org} now={now} refresh={refresh} onClose={() => close('email', setup.mail?.id)} /> : done.email && more && manage && <TestMail server={server} />}>
           {done.email ? 'Invitations are sent.' : <>Without it nobody gets an invitation. {more && !saved && first}</>}
         </Row>
         <Row name="Backups" {...row('backups')} guide={more ? undefined : 'guides/backups.md'} onOpen={more && manage && !storing ? open('backups') : undefined}
-          below={storing && <Backups server={server} setup={setup} now={now} refresh={refresh} onClose={close} />}>
+          below={storing && <Backups server={server} setup={setup} now={now} refresh={refresh} onClose={() => close('backups', failure)} />}>
           {done.backups ? `They run every night. The last one was ${span(backup.last, now)} ago.`
-            : backup.state === 'off' ? 'Your data is only on this server.' : backup.state === 'waiting' ? 'The storage doesn\'t know this server yet.' : 'Set up. The first one is still to come.'}
+            : backup.state === 'off' ? 'Your data is only on this server.' : waitsForKey(setup) ? 'The storage doesn\'t know this server yet.' : 'Set up. The first one is still to come.'}
         </Row>
         <Row name="First apps" {...row('apps')} action="Choose" onOpen={saved && opened !== 'apps' ? open('apps') : undefined}
           below={saved && opened === 'apps' && !done.apps && <Apps server={server} onSelect={onSelect} />}>
@@ -119,21 +136,25 @@ function Apps({ server, onSelect }: { server: ServerState; onSelect(name: string
 
 type RowProps = {
   name: string; done?: boolean; guide?: string; href?: string; action?: string; onOpen?(): void; below?: ReactNode; children: ReactNode;
-  aside?: boolean; busy?: boolean; onAside?(aside: boolean): void; // only for a step that can wait
+  aside?: boolean; busy?: boolean; problem?: string; onAside?(aside: boolean): void; // only for a step that can wait
 };
-function Row({ name, done = false, guide, href, action = 'Set up', onOpen, below, children, aside = false, busy, onAside }: RowProps) {
+function Row({ name, done = false, guide, href, action = 'Set up', onOpen, below, children, aside = false, busy, problem, onAside }: RowProps) {
   const about = <>{' '}<span className="vh">{name}</span></>;
   const waits = aside && !done;
+  const line = useRef<HTMLLIElement>(null);
+  // The button goes away when it is pressed, so the keyboard stays in the row.
+  const press = (work: () => void) => () => { line.current!.focus({ preventScroll: true }); work(); };
   return (
-    <li aria-label={name} className={done ? 'done' : waits ? 'later' : undefined}>
+    <li ref={line} tabIndex={-1} aria-label={name} className={done ? 'done' : waits ? 'later' : undefined}>
       <span className="mark">{done && <Check className="i" aria-hidden />}</span>
       <span className="grow"><b>{name}</b>{done && <span className="vh"> Done.</span>}<small>{waits ? 'Set aside.' : children}</small></span>
-      {waits ? <button className="btn" disabled={busy} onClick={() => onAside!(false)}>Take up{about}</button> : !done && (
-        <>{onAside && <button className="btn quiet" disabled={busy} aria-label={`Later: ${name}`} onClick={() => onAside(true)}>Later</button>}
+      {waits ? <button className="btn" disabled={busy} onClick={press(() => onAside!(false))}>Take up{about}</button> : !done && (
+        <>{onAside && <button className="btn quiet" disabled={busy} aria-label={`Later: ${name}`} onClick={press(() => onAside(true))}>Later</button>}
           {guide && <a className="btn" href={GUIDE + guide} target="_blank" rel="noreferrer">Guide<span className="vh"> to {name}</span><ExternalLink className="i" aria-hidden /></a>}
-          {onOpen && <button className="btn main" onClick={onOpen}>{action}{about}</button>}
+          {onOpen && <button className="btn main" onClick={press(onOpen)}>{action}{about}</button>}
           {href && <Link className="btn" href={href}>Add</Link>}</>
       )}
+      {problem && <p className="why" role="alert">{whyGitHub(problem)}</p>}
       {!waits && below}
     </li>
   );
