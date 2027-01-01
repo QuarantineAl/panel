@@ -7,7 +7,7 @@ import { listHistory } from '../lib/history.ts';
 import { finish, takeNext } from '../lib/operations.ts';
 import { requestChange } from '../lib/people.ts';
 import { createJoinCode, joinServer, recordReport } from '../lib/servers.ts';
-import { finishServerApp, firstSetup, homeAfterGitHub, saveFirst, startServerApp } from '../lib/setup.ts';
+import { finishServerApp, firstSetup, homeAfterGitHub, saveFirst, startServerApp, type FirstSetup } from '../lib/setup.ts';
 import { startFakeGitHub } from '../scripts/fake-github.mjs';
 import { ACCESS_TOKEN, CLIENT_ID, PROJECT_ID, ROLES, startFakeLogin } from '../scripts/fake-login.mjs';
 import { testDb } from './helpers/db.ts';
@@ -87,7 +87,7 @@ test('the code goes to the server, which answers with the app; it is kept nowher
   expect(agent.asked[0]).toMatchObject({ op: 'github.create', args: { organization: 'QualiSoft', code: 'a-code-that-works-once' } });
   for (const table of ['audit_log', 'github_states', 'github']) expect(JSON.stringify(await db.query(`SELECT * FROM ${table}`))).not.toContain('works-once');
   expect((await listHistory(db, { limit: 1 }))[0]).toMatchObject({ action: 'github.create', server: 'prod', result: 'done' });
-  expect(github.world.asked).toEqual([]); // not the panel
+  expect(github.world.asked).toEqual(['GET /apps/server-prod']); // the code is not for the panel
   agent.stop();
 });
 
@@ -96,14 +96,14 @@ test('the way back works once, for who started it, and not for the other app', a
   const agent = serve(id, { 'github.create': { ok: true, result: { slug: 'server-prod' } } });
   const mine = async () => stateOf((await startServerApp(db, ANA, id, 'QualiSoft') as any).action);
   const state = await mine();
-  expect(await finishServerApp(db, { id: 'someone-else', email: null }, 'code', state)).toBe('https://panel.example.test/?github=not_created');
+  expect(await finishServerApp(db, { id: 'someone-else', email: null }, 'code', state)).toContain('github=not_created');
   expect(await finishConnect(db, ANA, 'good-code', state)).toBeNull();
   const panels = stateOf((await startConnect(db, ANA, 'QualiSoft')).action);
   expect(await finishServerApp(db, ANA, 'code', panels)).toContain('github=not_created');
   const used = await mine();
   await finishServerApp(db, ANA, 'code', used);
   expect(await finishServerApp(db, ANA, 'code', used)).toContain('github=not_created');
-  expect(agent.asked).toHaveLength(1);
+  expect(agent.asked.filter(({ op }) => op === 'github.create')).toHaveLength(1);
   agent.stop();
 });
 
@@ -140,7 +140,7 @@ test("the first save: GitHub gets it, and it is followed like any change", async
     for (const seen of (globalThis as any).panelRuns?.values() ?? []) seen.at = 1;
     expect((await newestChange(db, id))!.result).toBe('done');
   }, { timeout: 4_000, interval: 20 });
-  expect((await firstSetup(db, id))!.save).toMatchObject({ action: 'first-save', result: 'done', undo: null });
+  expect(((await firstSetup(db, id)) as FirstSetup).save).toMatchObject({ action: 'first-save', result: 'done', undo: null });
   expect((await listHistory(db, { limit: 1 }))[0]).toMatchObject({ action: 'component.first-save', result: 'done' });
   agent.stop();
 });
@@ -179,5 +179,32 @@ test('after the panel is connected: back to the new server, or to the servers pa
   const agent = serve(await server(), { 'setup.get': { ok: true, result: CONNECTED } });
   expect(await homeAfterGitHub(db)).toBe('https://panel.example.test/?server=prod');
   expect(await homeAfterGitHub(db, 'not_installed')).toBe('https://panel.example.test/?server=prod&github=not_installed');
+  agent.stop();
+});
+
+test('an app that anyone can install is not where the person is sent', async () => {
+  const id = await server({}, 'dev');
+  github.world.publicApps = ['evil-app'];
+  const agent = serve(id, { 'setup.get': { ok: true, result: { ...SETUP, git: 'app', app: 'evil-app' } }, 'github.create': { ok: true, result: { slug: 'evil-app' } } });
+  expect(await firstSetup(db, id)).toMatchObject({ installUrl: null, appProblem: 'foreign_app' });
+  const state = stateOf((await startServerApp(db, ANA, id, 'QualiSoft') as any).action);
+  expect(await finishServerApp(db, ANA, 'code', state)).toBe('https://panel.example.test/?server=dev&github=foreign_app');
+  agent.stop();
+});
+
+test('GitHub is asked once about an app that is fine, and again after it was down', async () => {
+  const id = await server();
+  const agent = serve(id, { 'setup.get': { ok: true, result: { ...SETUP, git: 'app', app: 'server-of-down' } } });
+  github.world.down = true;
+  expect(await firstSetup(db, id)).toMatchObject({ installUrl: null, appProblem: 'github_down' });
+  github.world.down = false;
+  for (let i = 0; i < 3; i++) expect(await firstSetup(db, id)).toMatchObject({ installUrl: 'https://github.com/apps/server-of-down/installations/new', appProblem: null });
+  expect(github.world.asked).toHaveLength(2);
+  agent.stop();
+});
+
+test('back without a state that is known: still on the page of the server that is set up', async () => {
+  const agent = serve(await server({}, 'dev'), { 'setup.get': { ok: true, result: SETUP } });
+  expect(await finishServerApp(db, ANA, 'code', 'nobody-knows')).toBe('https://panel.example.test/?server=dev&github=not_created');
   agent.stop();
 });

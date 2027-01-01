@@ -25,6 +25,12 @@ export function Panel({ initial, org, logo, wanted, problem }: { initial: StateV
   const page = useRef<HTMLElement>(null);
 
   const { server, choose, key } = useServerChoice(state.servers, wanted, state.servers[0]);
+  // What GitHub sent the person back with: of this server, and shown once.
+  const [sent, setSent] = useState(problem && server ? { of: server.id, problem } : null);
+  useEffect(() => {
+    const now = new URL(location.href);
+    if (now.searchParams.has('github')) { now.searchParams.delete('github'); history.replaceState(null, '', now.pathname + now.search); }
+  }, []);
   const { job, refresh } = useComponentChange(server);
   const setup = useSetup(server);
   const [reopened, setReopened] = useState<string | null>(null); // the server whose list is shown again
@@ -72,14 +78,14 @@ export function Panel({ initial, org, logo, wanted, problem }: { initial: StateV
   return (
     <>
       <Bar org={org} logo={logo} here="map" server={key}>
-        <ServerChoices servers={state.servers} link={link} value={key} onChange={choose} />
+        <ServerChoices servers={state.servers} link={link} value={key} onChange={(next) => { setSent(null); choose(next); }} />
         <Choices name="View" value={view} onChange={changeView} choices={[{ value: 'map', label: 'Map' }, { value: 'table', label: 'Table' }]} />
       </Bar>
       <main className={['page', !current && 'gone', selected && 'open'].filter(Boolean).join(' ')} ref={page}>
         <div className="head"><div><Title text={title} /><p className="sub">{current && <Beat at={server.reportedAt} />}{sub}</p></div></div>
         <div className="above">
           <Notice link={link} now={now} state={state} server={server} />
-          <SetupList key={server.id} server={server} servers={state.servers.length} org={org} now={now} problem={problem} state={setup} reopened={reopened === server.id} onSelect={setChosen} />
+          <SetupList key={server.id} server={server} servers={state.servers.length} org={org} now={now} problem={sent?.of === server.id ? sent.problem : undefined} state={setup} reopened={reopened === server.id} onSelect={setChosen} />
         </div>
         <section aria-label="Components">
           {server.components.length > 0 && (view === 'map'

@@ -8,7 +8,7 @@ import { open, RECIPIENT } from '../scripts/fake-age.mjs';
 import { NOW, report } from './helpers/report.ts';
 
 vi.mock('next/link', () => ({ default: ({ children, ...props }: object & { children: unknown }) => <a {...props}>{children as string}</a> }));
-const actions = vi.hoisted(() => ({ connectServer: vi.fn(), saveFiles: vi.fn(async () => ({ id: 'x' })), aside: vi.fn(async () => ({})), changeComponent: vi.fn(),  connectGitHub: vi.fn(), checkGitHub: vi.fn(), change: vi.fn(), repeat: vi.fn() }));
+const actions = vi.hoisted(() => ({ connectServer: vi.fn(), saveFiles: vi.fn(async () => ({ id: 'x' })), aside: vi.fn(async () => ({})), changeComponent: vi.fn(),  connectGitHub: vi.fn(), checkGitHub: vi.fn(async () => null as string | null), disconnectGitHub: vi.fn(async () => ({})), change: vi.fn(), repeat: vi.fn() }));
 vi.mock('../app/setup/actions.ts', () => actions);
 vi.mock('../app/servers/actions.ts', () => actions);
 vi.mock('../app/people/actions.ts', () => actions);
@@ -158,7 +158,7 @@ test('a first save that runs or failed does not start again by itself', async ()
 });
 
 test.each([
-  ['github_code', 'Start again'], ['github_owner', 'another organization'], ['github_down', 'did not answer'], ['already_connected', 'already connected'], ['not_created', 'Start again'], ['many_repositories', 'only your platform repository'],
+  ['github_code', 'Start again'], ['github_owner', 'another organization'], ['github_down', 'did not answer'], ['already_connected', 'already connected'], ['github_closed', 'within a week'], ['not_created', 'Start again'], ['many_repositories', 'only your platform repository'],
 ])('back from GitHub with a problem: %s', async (problem, text) => {
   await show(FIRST, { over: CAN, problem });
   expect(screen.getByRole('alert').textContent).toContain(text);
@@ -167,7 +167,7 @@ test.each([
 test('a server that only lets the panel look says how to allow it', async () => {
   await show(FIRST, { over: { ...CAN, access: 'view' } });
   expect(screen.queryByRole('button', { name: 'Connect GitHub' })).toBeNull();
-  expect(row('GitHub').textContent).toContain('quarantine panel access manage');
+  expect(screen.getByText('sudo quarantine panel access manage')).toBeTruthy();
 });
 
 // --- email, backups, apps, and what can wait -----------------------------------
@@ -292,4 +292,117 @@ test('the list goes away when everything is done or set aside', async () => {
   cleanup();
   await show({ ...FIRST, aside: ['email', 'backups', 'apps', 'server'] }, { over: ALL });
   expect(row('GitHub')).toBeTruthy(); // that one can't wait
+});
+
+// --- what the review found -------------------------------------------------------
+const SAVE = { id: 'c', app: 'panel', action: 'first-save', version: '', askedAt: NOW.toISOString(), finishedAt: NOW.toISOString(), result: 'failed', failedStep: 'deploy', steps: [], url: null, log: ['ERROR: app stopped'], silent: false, undo: null, again: true, program: null, standing: null } as NonNullable<FirstSetup['save']>;
+
+test('a bad answer does not end the asking, and the list stays', async () => {
+  vi.useFakeTimers();
+  try {
+    const running = { setup: { ...FIRST, git: 'app', job: { name: 'github.connect', state: 'running', step: 'app', error: '' } } };
+    const ask = vi.fn(async () => Response.json(running));
+    vi.stubGlobal('fetch', ask);
+    await act(async () => { render(<List server={{ ...server, ...CAN }} servers={1} org="Example" now={NOW.getTime()} />); });
+    ask.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_500); });
+    expect(ask).toHaveBeenCalledTimes(3);
+    expect(row('GitHub')).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_500); });
+    expect(ask).toHaveBeenCalledTimes(4);
+  } finally { vi.useRealTimers(); }
+});
+
+test('asks slowly when nothing runs, and not at all about a server that is not new', async () => {
+  vi.useFakeTimers();
+  try {
+    const ask = await show(FIRST);
+    await act(async () => { await vi.advanceTimersByTimeAsync(16_000); });
+    expect(ask).toHaveBeenCalledTimes(2);
+    cleanup();
+    const other = await show(null);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(other).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
+test("one server's answer never shows on another", async () => {
+  let answer = (_: Response) => {};
+  const ask = vi.fn(async (url: string) => (url.includes('one') ? new Promise<Response>((resolve) => { answer = resolve; }) : Response.json({ setup: null })));
+  vi.stubGlobal('fetch', ask);
+  const list = (id: string) => <List server={{ ...server, id }} servers={1} org="Example" now={NOW.getTime()} />;
+  const page = render(list('one'));
+  await act(async () => { page.rerender(list('two')); });
+  await act(async () => { answer(Response.json({ setup: FIRST })); });
+  expect(document.body.textContent).toBe('');
+});
+
+test('a first deploy that runs or failed is not done, even if git has the files', async () => {
+  await show({ ...SAVED, save: SAVE }, { over: ALL });
+  expect(row('GitHub').textContent).not.toContain('Done. ');
+  expect(row('GitHub').textContent).toContain('app stopped');
+  await press('Try again');
+  expect(actions.repeat).toHaveBeenCalledWith('one');
+  cleanup();
+  await show({ ...SAVED, save: { ...SAVE, result: null, finishedAt: null, again: false } }, { over: ALL });
+  expect(screen.getByText('Saving the files of this server')).toBeTruthy();
+  cleanup();
+  await show({ ...SAVED, save: { ...SAVE, result: 'done', again: false } }, { over: ALL });
+  expect(screen.queryByText('Connect this server')).toBeNull();
+});
+
+test('try again looks first where the app is installed now', async () => {
+  const here = { ...FIRST, git: 'connected', repository: 'QualiSoft/platform', panel: READY } as FirstSetup;
+  actions.saveFiles.mockResolvedValueOnce({ refused: 'other_repository' } as never);
+  await show(here, { over: CAN });
+  expect(screen.getByRole('alert').textContent).toContain('another repository');
+  actions.checkGitHub.mockResolvedValueOnce('many_repositories');
+  await press('Try again');
+  expect(actions.saveFiles).toHaveBeenCalledOnce();
+  await press('Try again');
+  expect(actions.saveFiles).toHaveBeenCalledTimes(2);
+});
+
+test("the panel's app is gone on GitHub: it can be disconnected right there", async () => {
+  await show({ ...FIRST, git: 'connected', repository: 'QualiSoft/platform', panel: { ...READY, state: 'created', repository: null, installUrl: 'https://github.example/install' } }, { over: CAN });
+  actions.checkGitHub.mockResolvedValueOnce('github_refused');
+  await press('I installed it');
+  expect(screen.getByRole('alert').textContent).toContain('disconnect it here');
+  await press('Disconnect it');
+  expect(actions.disconnectGitHub).toHaveBeenCalledOnce();
+});
+
+test('another change runs: says so, and can be pressed again', async () => {
+  actions.saveFiles.mockResolvedValueOnce({ refused: 'busy' } as never);
+  await show({ ...FIRST, git: 'connected', repository: 'QualiSoft/platform', panel: READY }, { over: CAN });
+  expect(screen.getByRole('alert').textContent).toContain('Another change is running');
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+});
+
+test('the panel may only look: email and backups say how to go on', async () => {
+  await show(SAVED, { over: { ...ALL, access: 'view' } });
+  expect(screen.queryByRole('button', { name: 'Set up Email' })).toBeNull();
+  expect(screen.getByText('sudo quarantine panel access manage')).toBeTruthy();
+});
+
+test('an app that is not the organization\'s own is not offered', async () => {
+  await show({ ...FIRST, git: 'app', app: 'evil', installUrl: null, appProblem: 'foreign_app' }, { over: CAN });
+  expect(screen.queryByRole('link', { name: 'Install it on GitHub' })).toBeNull();
+  expect(screen.getByRole('alert').textContent).toContain('anyone can install');
+  expect(screen.getByRole('button', { name: 'Start over' })).toBeTruthy();
+});
+
+test('no grey button without a reason: email and SFTP', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ setup: SAVED })));
+  await act(async () => { render(<List server={{ ...server, ...ALL, environment: 'dev' }} servers={1} org="L'Artisan" now={NOW.getTime()} />); });
+  await press('Set up Email');
+  expect(screen.getByText(/or contain quotes/)).toBeTruthy();
+  await press('Set up Backups');
+  fireEvent.change(screen.getByLabelText('Kind of storage'), { target: { value: 'sftp' } });
+  type('Address', 'backup.example.com:2222');
+  type('User', 'a b');
+  type('Folder', '~/backups');
+  expect(screen.getByText(/without a port/)).toBeTruthy();
+  expect(screen.getByText(/user's name/)).toBeTruthy();
+  expect(screen.getByText(/A folder looks like/)).toBeTruthy();
 });

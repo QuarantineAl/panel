@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import type { Db } from './db.ts';
 import { newestChange, startFirstSave, type ChangeView } from './components.ts';
-import { connection, installUrl, isCode, startServerConnect, takeState, type AppForm, type Connection } from './github.ts';
+import { appProblem, connection, installUrl, isCode, startServerConnect, takeState, type AppForm, type Connection } from './github.ts';
 import { confirmAdmin, type Admin } from './identity.ts';
 import { ask, changeState, startChange } from './operations.ts';
 import type { Result } from './messages.ts';
@@ -12,7 +12,8 @@ import { listServers, type ServerView } from './servers.ts';
 import { panelUrl } from './settings.ts';
 
 export type FirstSetup = Omit<Result<'setup.get'>, 'fresh'> & {
-  installUrl: string | null; // of the server's app
+  installUrl: string | null; // of the server's app, unless there is a problem with it
+  appProblem?: string | null;
   panel: Connection;
   save: ChangeView | null; // of this server's files, in git
   mail: ChangeView | null; // of its mail server
@@ -24,16 +25,20 @@ const find = async (db: Db, id: string): Promise<ServerView | undefined> => (awa
 
 // Null: there is nothing to show. An older server doesn't know the question,
 // and one that was set up by hand has its own way.
-export async function firstSetup(db: Db, serverId: string): Promise<FirstSetup | null> {
+export async function firstSetup(db: Db, serverId: string): Promise<FirstSetup | null | 'no_answer'> {
   const server = await find(db, serverId);
   if (!server?.reachable || !server.report?.operations.includes('setup.get')) return null;
   const reply = await ask(serverId, 'setup.get', {});
-  if (!reply.ok || !reply.result.fresh) return null;
+  if (!reply.ok) return 'no_answer';
+  if (!reply.result.fresh) return null;
   const { fresh, ...setup } = reply.result;
-  const [panel, change, aside] = await Promise.all([connection(db), newestChange(db, serverId),
-    db.query<{ step: string }>('SELECT step FROM setup_steps WHERE server_id = $1 ORDER BY step', [serverId])]);
-  const of = (action: string) => (change?.action === action ? change : null);
-  return { ...setup, installUrl: /^[a-z0-9-]{1,100}$/.test(setup.app) ? installUrl(setup.app) : null, panel, save: of('first-save'), mail: of('email'), aside: aside.map(({ step }) => step) };
+  const waits = setup.git === 'app';
+  const [panel, change, aside, wrong] = await Promise.all([connection(db), newestChange(db, serverId),
+    db.query<{ step: string }>('SELECT step FROM setup_steps WHERE server_id = $1 ORDER BY step', [serverId]),
+    waits ? appProblem(setup.app) : null]);
+  // Older ones are of a server that was at this address before.
+  const of = (action: string) => (change?.action === action && Date.parse(change.askedAt) >= server.joinedAt.getTime() ? change : null);
+  return { ...setup, installUrl: waits && !wrong ? installUrl(setup.app) : null, appProblem: wrong, panel, save: of('first-save'), mail: of('email'), aside: aside.map(({ step }) => step) };
 }
 
 export const saveFirst = startFirstSave;
@@ -82,13 +87,18 @@ export async function finishServerApp(db: Db, admin: Admin, code: string, state:
   const back = (problem: string, environment?: string) => `${panelUrl()}/?${new URLSearchParams({ ...(environment && { server: environment }), github: problem })}`;
   const asked = await takeState(db, admin, state, true);
   const server = asked && await find(db, asked.server_id!);
-  if (!server || !isCode(code)) return back('not_created');
+  if (!server) return homeAfterGitHub(db, 'not_created');
+  if (!isCode(code)) return back('not_created', server.environment);
   if (!server.reachable) return back('not_reachable', server.environment);
   const id = await startChange(db, server.id, 'github.create', { organization: asked.organization, code }, admin);
   const until = Date.now() + WAIT_MS;
   while (Date.now() < until) {
     const now = await changeState(db, id);
-    if (now?.state === 'done') return installUrl((now.result as Result<'github.create'>).slug);
+    if (now?.state === 'done') {
+      const { slug } = now.result as Result<'github.create'>;
+      const wrong = await appProblem(slug);
+      return wrong ? back(wrong, server.environment) : installUrl(slug);
+    }
     if (now && now.state !== 'waiting') return back(now.code!, server.environment);
     await new Promise((resolve) => setTimeout(resolve, 250));
   }

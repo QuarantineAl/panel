@@ -8,7 +8,7 @@ export async function startFakeGitHub() {
   /** @type {any} */
   const world = {
     owner: 'QualiSoft', repositories: ['QualiSoft/platform'], permissions: { actions: 'write', metadata: 'read' }, installed: true, workflow: true,
-    setups: {}, down: false, runs: new Map(), asked: [], fail: null, error: 'ERROR: the check failed', unsaved: false, stepMs: 0, onDone: null, tokens: new Set(), codes: new Set(['good-code']),
+    setups: {}, down: false, runs: new Map(), asked: [], fail: null, error: 'ERROR: the check failed', unsaved: false, publicApps: [], stepMs: 0, onDone: null, tokens: new Set(), codes: new Set(['good-code']),
   };
   const app = (header) => {
     const [head, body, signature] = (header ?? '').replace('Bearer ', '').split('.');
@@ -53,12 +53,13 @@ export async function startFakeGitHub() {
       world.codes.add('good-code');
       return back(`${manifest.redirect_url}?code=good-code&state=${new URL(path, 'http://x').searchParams.get('state')}`);
     }
-    if (path.startsWith('/apps/')) return back(`${world.setups[path.split('/')[2]]}?installation_id=5&setup_action=install`);
+    if (/^\/apps\/.+\/installations\/new/.test(path)) return back(`${world.setups[path.split('/')[2]]}?installation_id=5&setup_action=install`);
     const body = text.startsWith('{') ? JSON.parse(text) : undefined;
     const send = (status, data) => response.writeHead(status, { 'content-type': 'application/json' }).end(data === undefined ? '' : JSON.stringify(data));
     world.asked.push(`${request.method} ${path}`);
     if (world.hang) return undefined;
     if (world.down) return send(503, {});
+    if (path.startsWith('/apps/')) return world.publicApps.includes(path.split('/')[2]) ? send(200, {}) : send(404, {}); // no token: only public ones
     const code = path.match(/^\/app-manifests\/(.+)\/conversions$/)?.[1];
     if (code) {
       return world.codes.delete(code)
