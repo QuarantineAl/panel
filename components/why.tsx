@@ -63,6 +63,8 @@ export function whyComponent(code: string): ReactNode {
   if (code === 'too_old') return <>This server needs platform {COMPONENTS_SINCE} or newer. <a href="https://github.com/QuarantineAl/platform/blob/main/docs/site/cli/core.md" target="_blank" rel="noreferrer">How to update it</a></>;
   return Object.hasOwn(WHY_COMPONENT, code) ? WHY_COMPONENT[code] : why(code);
 }
+// A restart is never on GitHub.
+export const whyRestart = (code: string): ReactNode => (code === 'unconfirmed' ? why(code) : whyComponent(code));
 
 // And for programs.
 const WHY_PROGRAM: Record<string, string> = {

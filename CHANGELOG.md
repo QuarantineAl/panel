@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0
+
+- Turn your own apps off and on, like tools. While one is off, its deploys don't start it; turning it on runs its newest version. Needs platform 1.42.0.
+- Restart an app as it is: same version, same data, nothing in git. Needs platform 1.42.0.
+- To turn something off on prod, type its name instead of `prod`.
+
 ## 0.12.2
 
 Small things in the list of a new server.

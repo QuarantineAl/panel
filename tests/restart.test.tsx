@@ -7,8 +7,9 @@ import type { NodeView, ServerState } from '../lib/view.ts';
 const actions = vi.hoisted(() => ({ change: vi.fn() }));
 vi.mock('../app/people/actions.ts', () => actions);
 const c = (over: object = {}) => ({ name: 'shop', title: 'Shop', state: 'running', lock: 'own', always_on: false, needs: [], ...over }) as unknown as NodeView;
-const show = (one = c(), on: object = {}, { current = true, changing = false } = {}) => render(
+const view = (one = c(), on: object = {}, { current = true, changing = false } = {}) => (
   <Restart c={one} current={current} changing={changing} server={{ id: 'one', environment: 'dev', access: 'manage', operations: ['app.restart'], components: [one, c({ name: 'wiki', title: 'Wiki', needs: ['garage'] })], ...on } as unknown as ServerState} />);
+const show = (...args: Parameters<typeof view>) => render(view(...args));
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
 const press = (name: string) => act(async () => { fireEvent.click(button(name)); await vi.advanceTimersByTimeAsync(1_500); });
 const text = () => document.body.textContent!;
@@ -58,4 +59,28 @@ test('not while another change runs, or what is shown is old', () => {
   cleanup();
   show(c(), {}, { current: false });
   expect(button('Restart').disabled).toBe(true);
+});
+
+test('a restart nobody can tell the end of: nothing about GitHub, it was never there', async () => {
+  answer({ state: 'unconfirmed', code: 'unconfirmed' });
+  show();
+  await press('Restart');
+  expect(screen.getByRole('alert').textContent).toContain('Check what the server shows now');
+  expect(text()).not.toContain('GitHub');
+});
+test('off and on again: what it said before is gone', async () => {
+  const { rerender } = show();
+  await press('Restart');
+  rerender(view(c({ state: 'off' })));
+  rerender(view());
+  expect(text()).not.toContain('Restarted');
+});
+test('another change starts: its question closes, so that one can be seen', async () => {
+  const PROD = { environment: 'prod' };
+  const { rerender } = show(c(), PROD);
+  await press('Restart…');
+  rerender(view(c(), PROD, { changing: true }));
+  expect(screen.queryByLabelText(/^Type/)).toBeNull();
+  rerender(view(c(), PROD));
+  expect(screen.queryByLabelText(/^Type/)).toBeNull();
 });

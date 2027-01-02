@@ -61,7 +61,7 @@ test('your own app: off, and on again with the version it has', async () => {
   expect(actions.changeComponent).toHaveBeenLastCalledWith('one', { action: 'on', app: 'shop2', version: 'dev', expect: '' }, undefined);
 });
 test.each([
-  ['an older platform', {}, 'platform 1.42.0'], ['never deployed here', { ...OFF, stopped: false }, 'Its first deploy turns it on'],
+  ['an older platform', {}, 'platform 1.42.0'], ['never deployed here', { ...OFF, stopped: false }, 'Its next deploy turns it on'],
 ])('your own app, %s: no button, and why', (_, over, says) => {
   show(c({ lock: 'own', ...over }));
   expect(text()).toContain(says);
@@ -74,6 +74,9 @@ test('your own app without GitHub: the commands that keep its entry', () => {
   show(c({ lock: 'own', ...OFF, stopped: true }), { connected: false });
   expect(text()).toContain('quarantine app start n8n');
   expect(text()).not.toContain('app add');
+  cleanup();
+  show(c({ ...OFF, stopped: true }), { connected: false }); // a tool, stopped by hand
+  expect(text()).toContain('quarantine app start n8n');
 });
 
 test('refused: says why', async () => {

@@ -62,7 +62,7 @@ function whyFixed({ server, c }: Props): ReactNode {
   if (c.lock === 'own' && c.stopped === undefined) {
     return <div className="act"><h3>One of your own apps</h3><p>Its own deploys add it and set its version. To turn it off and on here, this server needs platform 1.42.0 or newer.</p></div>;
   }
-  if (c.lock === 'own' && !c.stopped && !isOn(c)) return <div className="act"><h3>One of your own apps</h3><p>It was never deployed here. Its first deploy turns it on.</p></div>;
+  if (c.lock === 'own' && !c.stopped && !isOn(c)) return <div className="act"><h3>One of your own apps</h3><p>It is not in this server&apos;s manifest. Its next deploy turns it on.</p></div>;
   if (c.lock === 'install' && c.state === 'off') {
     return <div className="act"><h3>To turn it on</h3><p>It has to be set up once, on the server as root. Then you can switch it here.</p><Command text="quarantine vpn install" /></div>;
   }
@@ -82,7 +82,7 @@ export function blockedBy(server: ServerState, job: Job | null): { c: NodeView; 
 // How to do it without the page.
 function OnALaptop({ c, children }: { c: NodeView; children?: ReactNode }) {
   // An own app's entry stays, or its next deploy would turn it on again.
-  if (c.lock === 'own') {
+  if (c.lock === 'own' || c.stopped) {
     return (
       <div className="act">
         <h3>To turn it {c.stopped ? 'on' : 'off'}</h3><p>Its data is kept.</p><Command text={`quarantine app ${c.stopped ? 'start' : 'stop'} ${c.name}`} />
