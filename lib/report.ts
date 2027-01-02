@@ -30,6 +30,9 @@ const component = z.object({
   version: text,
   // Since platform 1.31.0. Why it can't be changed here; '' when it can.
   // install: the VPN, before someone set it up on the server.
+  // Turned off, with its entry still in the manifest. Since platform 1.42.0;
+  // without it, this server can't turn an organization's own apps off.
+  stopped: z.boolean().optional(),
   lock: z.enum(['', 'always', 'platform', 'own', 'bucket', 'install']).catch('platform'),
   default_version: text.default(''),
   start_note: text.default(''),

@@ -11,9 +11,10 @@ export type Data = { values: Values } | { values: Record<string, string>; sealed
 // The others change what an app gets, not whether it runs.
 export const switches = (action: Action): boolean => action === 'on' || action === 'off' || action === 'version';
 
-export function mustType(op: ChangeOp, args: { email?: string; name?: string; open?: boolean }, environment: string): string | null {
+export function mustType(op: ChangeOp, args: { email?: string; name?: string; app?: string; open?: boolean }, environment: string): string | null {
   if (op === 'person.remove') return args.email ?? '';
   if (op === 'machine.remove') return args.name ?? '';
+  if (op === 'app.restart' && environment === 'prod') return args.app ?? '';
   if (op === 'signup.set' && args.open && environment === 'prod') return environment;
   return null;
 }
@@ -22,11 +23,13 @@ export function mustType(op: ChangeOp, args: { email?: string; name?: string; op
 // turning one off has a step more. They have no version of their own.
 export const SWITCHES = ['signoz', 'vpn'];
 
-// On prod its name, because a deploy brings everything that is merged. And an
-// app's own name before the apps that use it lose it, or people the VPN.
+// On prod its name, because a deploy brings everything that is merged. An app's
+// own name before it goes off there, and anywhere before the apps that use it
+// lose it, or people the VPN.
 export function mustTypeForComponent(action: Action, app: string, environment: string, used: boolean): string | null {
-  if (environment === 'prod') return environment;
-  return action === 'off' && (used || app === 'vpn') ? app : null;
+  const prod = environment === 'prod';
+  if (action === 'off' && (prod || used || app === 'vpn')) return app;
+  return prod ? environment : null;
 }
 export const usedBy = <C extends Pick<Component, 'name' | 'needs'> & ({ wanted: boolean } | { state: string })>(app: string, all: C[]): C[] =>
   all.filter((one) => one.needs.includes(app) && ('wanted' in one ? one.wanted : one.state !== 'off'));

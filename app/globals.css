@@ -158,6 +158,11 @@ aside{min-width:0}.below{display:none}
 .chip{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:3px 9px;margin:0 4px 4px 0;font-size:13px}
 .cont{display:flex;align-items:center;gap:8px;font:13px/22px var(--mono)} .cont .mute{white-space:nowrap}
 .act{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}
+/* Buttons of two kinds share a line. What asks or explains takes all of it, and the other waits. */
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}
+.acts:empty{display:none}
+.acts>.act{margin:0;padding:0;border:0}.acts>.act:has(>:not(.row)){flex-basis:100%}
+.acts:has(.sure)>.act:not(:has(.sure)){display:none}
 .act h3,.sec h3{font-size:15px;font-weight:600;margin-bottom:4px}
 .act p{color:var(--mute);margin-bottom:14px}
 .row{display:flex;gap:8px;flex-wrap:wrap}

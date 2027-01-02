@@ -46,6 +46,7 @@ const WHY_COMPONENT: Record<string, string> = {
   programs_too_old: 'This server needs platform 1.37.0 or newer for this.',
   steps_too_old: 'This server needs platform 1.40.0 or newer for this.',
   settings_too_old: 'This server needs platform 1.35.0 or newer to show its settings.',
+  no_containers: 'It has no containers on this server, so there is nothing to restart. The next deploy makes them again.',
   failed: 'It failed. The log on GitHub says why.',
   cancelled: 'It was stopped.',
   no_runner: 'The server\'s runner did not pick it up within 15 minutes, so it was dropped. Nothing was changed.',

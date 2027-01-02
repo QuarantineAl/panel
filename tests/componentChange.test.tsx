@@ -46,6 +46,36 @@ test('what must be known before turning on is there before the button', () => {
   expect(text()).toMatch(/first visitor chooses the password.*Turn on/);
 });
 
+test('your own app: off, and on again with the version it has', async () => {
+  const mine = { name: 'shop2', title: 'Shop 2', lock: 'own', default_version: '', version: 'dev' };
+  show(c({ ...mine, stopped: false }));
+  expect(screen.queryByRole('button', { name: 'Change version…' })).toBeNull();
+  await press('Turn off…');
+  expect(text()).toContain('Its deploys go on, but they don\'t start it');
+  await press('Turn off on dev');
+  expect(actions.changeComponent).toHaveBeenLastCalledWith('one', { action: 'off', app: 'shop2', version: '', expect: '' }, '');
+  cleanup();
+  show(c({ ...mine, ...OFF, stopped: true }));
+  expect(text()).toContain('runs its newest version');
+  await press('Turn on');
+  expect(actions.changeComponent).toHaveBeenLastCalledWith('one', { action: 'on', app: 'shop2', version: 'dev', expect: '' }, undefined);
+});
+test.each([
+  ['an older platform', {}, 'platform 1.42.0'], ['never deployed here', { ...OFF, stopped: false }, 'Its first deploy turns it on'],
+])('your own app, %s: no button, and why', (_, over, says) => {
+  show(c({ lock: 'own', ...over }));
+  expect(text()).toContain(says);
+  expect(screen.queryByRole('button')).toBeNull();
+});
+test('your own app without GitHub: the commands that keep its entry', () => {
+  show(c({ lock: 'own', stopped: false }), { connected: false });
+  expect(text()).toContain('quarantine app stop n8n');
+  cleanup();
+  show(c({ lock: 'own', ...OFF, stopped: true }), { connected: false });
+  expect(text()).toContain('quarantine app start n8n');
+  expect(text()).not.toContain('app add');
+});
+
 test('refused: says why', async () => {
   actions.changeComponent.mockResolvedValue({ refused: 'busy' });
   show();

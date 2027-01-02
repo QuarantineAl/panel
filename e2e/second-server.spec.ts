@@ -30,7 +30,7 @@ test('a dev server beside prod, up to its first save', async ({ page }) => {
   await expect(page.getByRole('alert').filter({ hasText: 'address of another server' })).toBeVisible({ timeout: 20_000 });
   await page.getByLabel('Its address').fill('dev.qualisoft.example');
   await page.getByRole('button', { name: 'Show the command' }).click();
-  await expect(page.locator('code', { hasText: '--setup --version 1.41.0 --join' })).toContainText('--domain dev.qualisoft.example', { timeout: 20_000 });
+  await expect(page.locator('code', { hasText: '--setup --version 1.42.0 --join' })).toContainText('--domain dev.qualisoft.example', { timeout: 20_000 });
   const codes = page.locator('code', { hasText: /^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$/ });
   const old = (await codes.textContent())!;
   await shot('2-command'); await clean();

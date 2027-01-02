@@ -104,6 +104,37 @@ test('the role was taken away since the login', async () => {
   expect(await change(id)).toEqual({ refused: 'no-role' });
 });
 
+// A server since platform 1.42.0 says whether an own app is turned off.
+const own = (over: object) => ({ components: [component([container()], { name: 'shop', title: 'Shop', lock: 'own', version: 'dev', stopped: false, ...over })] });
+test('your own app goes off and on, and keeps the version its deploys gave it', async () => {
+  const id = await server('dev', own({}));
+  expect(await change(id, { action: 'version', app: 'shop', version: '2' })).toEqual({ refused: 'locked' });
+  expect(await change(id, { action: 'on', app: 'shop', version: 'dev' })).toEqual({ refused: 'changed' });
+  expect(await change(id, { action: 'off', app: 'shop' })).toHaveProperty('id');
+  expect(started().at(-1).inputs).toMatchObject({ action: 'off', app: 'shop', version: '' });
+  const off = await server('two', own({ wanted: false, stopped: true, containers: [] }));
+  expect(await change(off, { action: 'on', app: 'shop', version: 'dev' })).toHaveProperty('id');
+  const never = await server('three', own({ wanted: false, containers: [], version: '' }));
+  expect(await change(never, { action: 'on', app: 'shop' })).toEqual({ refused: 'locked' });
+});
+
+test('turning your own app off failed: it can be undone', async () => {
+  const id = await server('dev', own({}));
+  github.world.fail = 'deploy';
+  await change(id, { action: 'off', app: 'shop' });
+  const { undo } = await settled(id);
+  expect(undo).toEqual({ action: 'on', version: 'dev' });
+  github.world.fail = null;
+  expect(await change(id, { app: 'shop', ...undo })).toHaveProperty('id');
+});
+
+test('turning off on prod needs the name of what goes off', async () => {
+  const prod = await server('prod');
+  const off = { ...OFF, expect: 'a'.repeat(40) };
+  expect(await change(prod, off, 'prod')).toEqual({ refused: 'typed' });
+  expect(await change(prod, off, 'kuma')).toHaveProperty('id');
+});
+
 test('what must be typed: the app when others use it, and prod always', async () => {
   const dev = await server('dev', { components: COMPONENTS.map((c) => (c.name === 'garage' ? { ...c, lock: '' } : c)) });
   expect(await change(dev, { action: 'off', app: 'garage' })).toEqual({ refused: 'typed' });

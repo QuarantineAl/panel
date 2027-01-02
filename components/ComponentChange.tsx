@@ -59,13 +59,14 @@ function whyFixed({ server, c }: Props): ReactNode {
   if (c.always_on) return <div className="act"><h3>Always on</h3><p>The platform can&apos;t run without it.</p></div>;
   if (Object.hasOwn(PLATFORM, c.name) && (c.lock === 'platform' || !server.operations.includes(COMPONENTS))) return <div className="act"><h3>To change it</h3><p>{PLATFORM[c.name]}</p></div>;
   if (!server.operations.includes(COMPONENTS)) return <OnALaptop c={c} />;
-  if (c.lock === 'own') {
-    return <div className="act"><h3>One of your own apps</h3><p>Its own deploys add it and set its version, so a change made here would not last. Change it in that app&apos;s repository.</p></div>;
+  if (c.lock === 'own' && c.stopped === undefined) {
+    return <div className="act"><h3>One of your own apps</h3><p>Its own deploys add it and set its version. To turn it off and on here, this server needs platform 1.42.0 or newer.</p></div>;
   }
+  if (c.lock === 'own' && !c.stopped && !isOn(c)) return <div className="act"><h3>One of your own apps</h3><p>It was never deployed here. Its first deploy turns it on.</p></div>;
   if (c.lock === 'install' && c.state === 'off') {
     return <div className="act"><h3>To turn it on</h3><p>It has to be set up once, on the server as root. Then you can switch it here.</p><Command text="quarantine vpn install" /></div>;
   }
-  if (!['', 'bucket', 'install'].includes(c.lock)) return <OnALaptop c={c}>The panel depends on it, so it can&apos;t be changed from here.</OnALaptop>;
+  if (!['', 'own', 'bucket', 'install'].includes(c.lock)) return <OnALaptop c={c}>The panel depends on it, so it can&apos;t be changed from here.</OnALaptop>;
   return null;
 }
 
@@ -80,6 +81,16 @@ export function blockedBy(server: ServerState, job: Job | null): { c: NodeView; 
 
 // How to do it without the page.
 function OnALaptop({ c, children }: { c: NodeView; children?: ReactNode }) {
+  // An own app's entry stays, or its next deploy would turn it on again.
+  if (c.lock === 'own') {
+    return (
+      <div className="act">
+        <h3>To turn it {c.stopped ? 'on' : 'off'}</h3><p>Its data is kept.</p><Command text={`quarantine app ${c.stopped ? 'start' : 'stop'} ${c.name}`} />
+        <p>This changes <code>manifest.yaml</code>. Commit it, then deploy.</p>
+        {children && <p>{children}</p>}
+      </div>
+    );
+  }
   return (
     <div className="act">
       {c.state === 'off'
@@ -145,7 +156,7 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change, fixe
           {asking === 'on' && <><h3>Turn on {c.title}</h3><StartNote c={c} server={server} /></>}
           {asking === 'off' && (
             <><h3>Turn off {c.title}</h3>
-              <p>{Object.hasOwn(OFF, c.name) ? OFF[c.name] : 'People can\'t open it any more. Its data, roles and secrets stay, and turning it on again finds them.'}</p>
+              <p>{Object.hasOwn(OFF, c.name) ? OFF[c.name] : 'People can\'t open it any more. Its data, roles and secrets stay, and turning it on again finds them.'}{c.lock === 'own' && ' Its deploys go on, but they don\'t start it.'}</p>
               {users.length > 0 && <p className="warn">{users.map(({ title }) => title).join(', ')} {users.length > 1 ? 'use' : 'uses'} it and will stop working right.</p>}</>
           )}
           {asking === 'version' && (
@@ -176,8 +187,9 @@ function Buttons({ server, current, now, c, job, refresh, onSelect, change, fixe
           <button className="chip" onClick={() => onSelect(theirs.name)}>{theirs.title}</button></p>
       ) : fixed ? null : !isOn(c) ? (
         <><StartNote c={c} server={server} />
+          {c.lock === 'own' && <p>While it is off, its deploys don&apos;t start it. Turning it on runs its newest version.</p>}
           <div className="row">
-            <button className="btn main" disabled={busy || !current} aria-busy={busy} onClick={() => begin('on')}>{busy ? 'Starting…' : prod ? 'Turn on…' : 'Turn on'}</button>
+            <button className="btn main" disabled={busy || !current} aria-busy={busy} onClick={() => begin('on', c.lock === 'own' ? c.version : '')}>{busy ? 'Starting…' : prod ? 'Turn on…' : 'Turn on'}</button>
             {c.state === 'unexpected' && SWITCHES.includes(c.name) && <button className="btn" disabled={busy || !current} onClick={() => begin('off')}>{typeFor('off') === null ? 'Stop it' : 'Stop it…'}</button>}
           </div></>
       ) : (

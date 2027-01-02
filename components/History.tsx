@@ -34,6 +34,7 @@ function words({ action, target, server, detail }: HistoryEntry): [string, strin
     'machine.remove': [`Removed the program ${who}`, `Remove the program ${who}`],
     'component.first-save': ['Saved the files of this server on GitHub', 'Save the files of this server on GitHub'],
     'component.email': [`Set the mail server to ${detail.host}`, `Set the mail server to ${detail.host}`],
+    'app.restart': [`Restarted ${detail.app}`, `Restart ${detail.app}`],
     'smtp.test': [`Sent ${who} a test message`, `Send ${who} a test message`],
     'backup.set': ['Started setting up backups', 'Set up backups'],
     'component.again': [`Tried ${detail.app} again`, `Try ${detail.app} again`],
