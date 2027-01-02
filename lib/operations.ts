@@ -47,10 +47,12 @@ export function ask<Op extends ReadOp>(serverId: string, op: Op, args: Args<Op>)
   });
 }
 
-export async function startChange<Op extends ChangeOp>(db: Db, serverId: string, op: Op, args: Args<Op>, actor: Admin): Promise<string> {
+// `app` is its title, where the history should say that.
+export async function startChange<Op extends ChangeOp>(db: Db, serverId: string, op: Op, args: Args<Op>, actor: Admin, app?: string): Promise<string> {
   const id = randomUUID();
   const at = new Date();
-  await addEntry(db.query, { at, actor, action: op, serverId, operationId: id, ...describe(args) });
+  const { target, detail } = describe(args);
+  await addEntry(db.query, { at, actor, action: op, serverId, operationId: id, target, detail: app ? { ...detail, app } : detail });
   setTimeout(() => {
     drop(serverId, id);
     db.query("UPDATE audit_log SET result = 'unconfirmed' WHERE operation_id = $1 AND result IS NULL", [id])

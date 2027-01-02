@@ -67,6 +67,15 @@ test.each([
   expect(text()).toContain(says);
   expect(screen.queryByRole('button')).toBeNull();
 });
+test('turned on: who may open it is only new for a tool, an own app kept its roles', () => {
+  const done = change({ result: 'done', failedStep: null, undo: null });
+  show(c(), { newest: done });
+  expect(text()).toContain('nobody may open it');
+  cleanup();
+  show(c({ lock: 'own', stopped: false }), { newest: done });
+  expect(text()).toContain('Turned on');
+  expect(text()).not.toContain('nobody may open it');
+});
 test('your own app without GitHub: the commands that keep its entry', () => {
   show(c({ lock: 'own', stopped: false }), { connected: false });
   expect(text()).toContain('quarantine app stop n8n');

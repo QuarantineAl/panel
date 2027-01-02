@@ -243,6 +243,6 @@ test('your own app: restarted, turned off and on again', async ({ page }) => {
   await expect(side(page).getByRole('heading', { name: 'Turned on' })).toBeVisible(SLOW);
   await expect(page.locator('[data-node="portal"]')).toHaveAttribute('data-s', 'running', SLOW);
   await page.getByRole('link', { name: 'History' }).click();
-  await expect(page.getByRole('listitem').nth(2)).toContainText('Restarted portal');
+  await expect(page.getByRole('listitem').nth(2)).toContainText('Restarted Client portal');
   expect(problems).toEqual([]);
 });

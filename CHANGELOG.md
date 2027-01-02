@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.1
+
+- The history names a restarted app as the map does.
+- After one of your own apps is turned on, the page no longer says that nobody may open it: its roles were kept.
+
 ## 0.13.0
 
 - Turn your own apps off and on, like tools. While one is off, its deploys don't start it; turning it on runs its newest version. Needs platform 1.42.0.

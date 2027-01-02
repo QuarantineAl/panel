@@ -320,7 +320,7 @@ export function Ended({ change, env, now, server }: { change: ChangeView; env: s
       <div className="ended">
         <div role="status"><h3>{DOING[action][1]}</h3></div>{time && <p>{time}</p>}
         {action === 'secret' && <p>If the old one leaked, also cancel it where it was made. It stays in git, encrypted.</p>}
-        {action === 'on' && !SWITCHES.includes(change.app) && <p>If it asks for a sign-in, nobody may open it before you say so. <a href={`/people?server=${server.environment}`}>Choose who</a></p>}
+        {action === 'on' && !SWITCHES.includes(change.app) && server.components.find(({ name }) => name === change.app)?.lock !== 'own' && <p>If it asks for a sign-in, nobody may open it before you say so. <a href={`/people?server=${server.environment}`}>Choose who</a></p>}
       </div>
     );
   }
