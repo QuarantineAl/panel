@@ -38,7 +38,8 @@ export async function requestChange(db: Db, asking: Asking, serverId: unknown, o
   if (server.report.access === 'view' || (!/^(person|signup)\./.test(change) && server.report.access !== 'manage')) return { refused: 'not_allowed' };
   const needed = mustType(change, parsed.data as object, server.environment);
   if (needed !== null && !(typeof typed === 'string' && same(typed, needed))) return { refused: 'typed' };
-  return { id: await startChange(db, server.id, change, parsed.data as never, confirmed) };
+  const title = change === 'app.restart' ? server.report.components.find(({ name }) => name === (parsed.data as { app: string }).app)?.title : undefined;
+  return { id: await startChange(db, server.id, change, parsed.data as never, confirmed, title) };
 }
 
 export type PeopleView = { people: Person[]; total: number };
