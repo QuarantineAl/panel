@@ -56,8 +56,10 @@ async function allowed(db: Db, asking: Asking, serverId: unknown): Promise<{ adm
   return { admin, server: server as never };
 }
 
-export function lockOf({ name, lock }: Pick<Component, 'name' | 'lock'>, action: Action): string | null {
+export function lockOf({ name, lock, wanted, stopped }: Pick<Component, 'name' | 'lock' | 'wanted' | 'stopped'>, action: Action): string | null {
   if (action === 'version' && SWITCHES.includes(name)) return 'platform';
+  // Its own deploys do the rest, also the first time it goes on.
+  if (lock === 'own') return action !== 'version' && stopped !== undefined && (wanted || stopped) ? null : lock;
   return lock === '' || (lock === 'bucket' && action !== 'off') || (lock === 'install' && action === 'off') ? null : lock;
 }
 

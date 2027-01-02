@@ -6,7 +6,7 @@ const APPS = [
   { app: 'panel', title: 'Panel', open: false, note: '', roles: [{ key: 'panel:admin', title: 'Administrator' }] },
   { app: 'vpn', title: 'VPN', open: false, note: 'Taking the role away does not remove devices already set up. Do that in the VPN\'s own page.', roles: [{ key: 'vpn:access', title: 'Connect' }] },
 ];
-export const OPERATIONS = ['status', 'deploy.pending', 'settings.get', 'setup.get', 'github.create', 'github.connect', 'smtp.test', 'backup.set', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set', 'machine.list', 'machine.grant', 'machine.revoke', 'machine.remove'];
+export const OPERATIONS = ['status', 'deploy.pending', 'settings.get', 'setup.get', 'github.create', 'github.connect', 'smtp.test', 'backup.set', 'app.restart', 'people.list', 'people.apps', 'signup.get', 'person.add', 'person.invite', 'person.grant', 'person.revoke', 'person.remove', 'signup.set', 'machine.list', 'machine.grant', 'machine.revoke', 'machine.remove'];
 
 const PENDING = {
   base: '1'.repeat(40), head: '2'.repeat(40), more: false,
@@ -117,6 +117,7 @@ async function setBackup(world, { sealed }) {
 
 function change(world, op, args) {
   if (op === 'backup.set') return setBackup(world, args);
+  if (op === 'app.restart') { (world.restarted ??= []).push(args.app); return ok(); }
   if (op === 'smtp.test') return world.setup.email ? ok() : no('no_mail_server');
   if (op === 'github.create') {
     if (args.organization !== 'QualiSoft') return no('github_owner');

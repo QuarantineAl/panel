@@ -79,6 +79,8 @@ export const CHANGES = {
   // The server's own app on GitHub. The code works once, and is never kept.
   'github.create': { args: z.object({ organization: z.string(), code: z.string() }), result: z.object({ slug: z.string().regex(/^[a-z0-9-]{1,100}$/) }) },
   'github.connect': { args: nothing, result: z.object({ job: shown }) },
+  // Restarts its containers as they are. Since platform 1.42.0.
+  'app.restart': { args: z.strictObject({ app: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/) }), result: nothing },
   // To the admin who asks: the panel fills in the address.
   'smtp.test': { args: z.object({ email: emailSchema }), result: nothing },
   // The storage's address, encrypted in the browser. Without it: the same once more.

@@ -5,6 +5,7 @@ import { usedBy } from '../lib/confirm.ts';
 import { LABELS } from '../lib/state.ts';
 import type { NodeView, ServerState } from '../lib/view.ts';
 import { ComponentChange, doing } from './ComponentChange.tsx';
+import { Restart } from './Restart.tsx';
 import { Settings } from './Settings.tsx';
 import { Tile } from './icons.tsx';
 import { isBad } from './labels.ts';
@@ -48,7 +49,10 @@ export function Details({ server, current, now, onSelect, job, refresh, name }: 
         )}
       </dl>
       {c.state === 'off' && server.host && <Meter name={`Memory on ${server.environment}`} total={server.host.memory_total} free={server.host.memory_available} />}
-      <ComponentChange server={server} current={current} now={now} c={c} job={job} refresh={refresh} onSelect={onSelect} />
+      <div className="acts">
+        <ComponentChange server={server} current={current} now={now} c={c} job={job} refresh={refresh} onSelect={onSelect} />
+        <Restart key={`restart ${server.id} ${c.name}`} server={server} current={current} c={c} changing={job?.change?.result === null} />
+      </div>
       {c.settings && <Settings key={c.name} server={server} current={current} now={now} c={c} job={job} refresh={refresh} />}
     </div>
   );

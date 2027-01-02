@@ -46,6 +46,7 @@ const WHY_COMPONENT: Record<string, string> = {
   programs_too_old: 'This server needs platform 1.37.0 or newer for this.',
   steps_too_old: 'This server needs platform 1.40.0 or newer for this.',
   settings_too_old: 'This server needs platform 1.35.0 or newer to show its settings.',
+  no_containers: 'It has no containers on this server, so there is nothing to restart. The next deploy makes them again.',
   failed: 'It failed. The log on GitHub says why.',
   cancelled: 'It was stopped.',
   no_runner: 'The server\'s runner did not pick it up within 15 minutes, so it was dropped. Nothing was changed.',
@@ -62,6 +63,8 @@ export function whyComponent(code: string): ReactNode {
   if (code === 'too_old') return <>This server needs platform {COMPONENTS_SINCE} or newer. <a href="https://github.com/QuarantineAl/platform/blob/main/docs/site/cli/core.md" target="_blank" rel="noreferrer">How to update it</a></>;
   return Object.hasOwn(WHY_COMPONENT, code) ? WHY_COMPONENT[code] : why(code);
 }
+// A restart is never on GitHub.
+export const whyRestart = (code: string): ReactNode => (code === 'unconfirmed' ? why(code) : whyComponent(code));
 
 // And for programs.
 const WHY_PROGRAM: Record<string, string> = {

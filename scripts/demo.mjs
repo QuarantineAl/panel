@@ -32,12 +32,12 @@ export const SERVICES = Object.fromEntries(ALL.map((one) => [one[0], one[6]]));
 
 export function demoServer(environment, domain, off, access = 'view') {
   return {
-    schema: 1, environment, domain, core_version: '1.41.0', org_commit: '', changes: [], org_title: '', access, operations: OPERATIONS,
+    schema: 1, environment, domain, core_version: '1.42.0', org_commit: '', changes: [], org_title: '', access, operations: OPERATIONS,
     host: { memory_total: 16.4e9, memory_available: 6.2e9, disk_total: 298e9, disk_available: 155e9 },
     components: ALL.map(([name, title, category, needs, subdomain, summary, services]) => {
       const wanted = !off.includes(name);
       return {
-        name, title, summary, category, wanted, needs, services: wanted ? services : [], version: '',
+        name, title, summary, category, wanted, needs, services: wanted ? services : [], version: category === 'apps' ? environment : '', stopped: category === 'apps' && !wanted,
         lock: ['traefik', 'postgres', 'zitadel'].includes(name) ? 'always' : name === 'runner' ? 'platform' : name === 'vpn' && !wanted ? 'install' : category === 'apps' ? 'own' : name === 'garage' ? 'bucket' : '',
         default_version: category === 'tools' ? '2.4.0' : '', start_note: name === 'portainer' ? 'Open it right after it starts: the first visitor chooses its admin password.' : '',
         memory: { n8n: 300, vaultwarden: 70, listmonk: 50, searxng: 250, notify: 200, signoz: 1200, portainer: 80, 'uptime-kuma': 200 }[name] ?? 0, settings: ['postgres', 'signoz', 'billing'].includes(name), always_on: ['traefik', 'postgres', 'zitadel'].includes(name),

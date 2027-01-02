@@ -160,3 +160,18 @@ test('set aside, and taken up again; GitHub can not be', async () => {
   expect(await setAside(db, asking(), id, 'apps', true)).toEqual({ refused: 'no-role' });
   agent.stop();
 });
+
+test('a restart: only at the level manage, and on prod with the name of the app', async () => {
+  const ops = [...OPS, 'app.restart'];
+  const id = await server({ operations: ops });
+  const agent = serve(id, { 'app.restart': { ok: true, result: {} } });
+  expect(await requestChange(db, asking(), id, 'app.restart', { app: 'shop' }, undefined)).toHaveProperty('id');
+  await vi.waitFor(async () => expect((await listHistory(db, { limit: 1 }))[0]).toMatchObject({ action: 'app.restart', result: 'done', detail: { app: 'shop' } }));
+  agent.stop();
+  expect(agent.asked[0]).toMatchObject({ op: 'app.restart', args: { app: 'shop' } });
+  expect(await requestChange(db, asking(), id, 'app.restart', { app: '../x' }, undefined)).toEqual({ refused: 'bad_request' });
+  expect(await requestChange(db, asking(), await server({ operations: ops, access: 'people' }, 'two'), 'app.restart', { app: 'shop' }, undefined)).toEqual({ refused: 'not_allowed' });
+  const prod = await server({ operations: ops }, 'prod');
+  expect(await requestChange(db, asking(), prod, 'app.restart', { app: 'shop' }, 'prod')).toEqual({ refused: 'typed' });
+  expect(await requestChange(db, asking(), prod, 'app.restart', { app: 'shop' }, 'shop')).toHaveProperty('id');
+});

@@ -96,7 +96,7 @@ test('prod: shows what comes along, and wants its name', async ({ page }) => {
   await expect(side(page)).toContainText('Send the backup alerts to Telegram (#212)', SLOW);
   const go = side(page).getByRole('button', { name: 'Turn off on prod' });
   await expect(go).toBeDisabled();
-  await side(page).getByLabel(/^Type/).fill('prod');
+  await side(page).getByLabel(/^Type/).fill('n8n');
   await axe(page);
   await go.click();
   await expect(side(page).getByRole('heading', { name: 'Turned off' })).toBeVisible(SLOW);
@@ -214,11 +214,35 @@ test('waiting for a runner that is off: it can be stopped', async ({ page }) => 
 });
 
 test("what the page can't change says why", async ({ page }) => {
-  await open(page, 'billing');
-  await expect(side(page)).toContainText('One of your own apps', SLOW);
-  await page.locator('[data-node="postgres"]').click();
+  await open(page, 'postgres');
   await expect(side(page)).toContainText("The platform can't run without it");
   await page.locator('[data-node="garage"]').click();
   await expect(side(page)).toContainText("It can't be turned off while an app keeps files in it", SLOW);
   await expect(side(page).getByRole('button', { name: 'Turn off…' })).toHaveCount(0);
+});
+
+test('your own app: restarted, turned off and on again', async ({ page }) => {
+  const shot = (name: string) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true }) : null);
+  await open(page, 'portal');
+  await expect(side(page).getByRole('button', { name: 'Turn off…' })).toBeVisible(SLOW);
+  await axe(page);
+  await shot('own-on');
+  await press(page, 'Restart');
+  await expect(side(page).getByRole('status').filter({ hasText: 'Restarted' })).toBeVisible(SLOW);
+  expect(dev.servers.dev.world.restarted).toEqual(['portal']);
+  await axe(page);
+  await shot('own-restarted');
+  await press(page, 'Turn off…');
+  await shot('own-off-asks');
+  await press(page, 'Turn off on dev');
+  await expect(side(page).getByRole('heading', { name: 'Turned off' })).toBeVisible(SLOW);
+  await expect(page.locator('[data-node="portal"]')).toHaveAttribute('data-s', 'off', SLOW);
+  await axe(page);
+  await shot('own-off');
+  await press(page, 'Turn on');
+  await expect(side(page).getByRole('heading', { name: 'Turned on' })).toBeVisible(SLOW);
+  await expect(page.locator('[data-node="portal"]')).toHaveAttribute('data-s', 'running', SLOW);
+  await page.getByRole('link', { name: 'History' }).click();
+  await expect(page.getByRole('listitem').nth(2)).toContainText('Restarted portal');
+  expect(problems).toEqual([]);
 });

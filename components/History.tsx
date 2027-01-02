@@ -4,7 +4,7 @@ import type { HistoryEntry } from '../lib/view.ts';
 import { Bar, Choices } from './Bar.tsx';
 import { keyOf, nameOf, useServerChoice } from './ServerChoice.tsx';
 import { span } from './time.ts';
-import { why, whyComponent, whyGitHub, whyProgram } from './why.tsx';
+import { why, whyComponent, whyGitHub, whyProgram, whyRestart } from './why.tsx';
 
 type Server = { id: string; environment: string; domain: string };
 type Props = { servers: Server[]; initial: HistoryEntry[]; pageSize: number; now: string; org: string; logo: string | null; wanted?: string };
@@ -34,6 +34,7 @@ function words({ action, target, server, detail }: HistoryEntry): [string, strin
     'machine.remove': [`Removed the program ${who}`, `Remove the program ${who}`],
     'component.first-save': ['Saved the files of this server on GitHub', 'Save the files of this server on GitHub'],
     'component.email': [`Set the mail server to ${detail.host}`, `Set the mail server to ${detail.host}`],
+    'app.restart': [`Restarted ${detail.app}`, `Restart ${detail.app}`],
     'smtp.test': [`Sent ${who} a test message`, `Send ${who} a test message`],
     'backup.set': ['Started setting up backups', 'Set up backups'],
     'component.again': [`Tried ${detail.app} again`, `Try ${detail.app} again`],
@@ -104,7 +105,7 @@ export function History({ servers, initial, pageSize, now, org, logo, wanted }: 
                       : result === 'unconfirmed' ? <span className="pill unexpected">Can&apos;t tell whether it worked</span>
                       : result !== 'done' && <span className="pill attention">Not done</span>}
                     {detail.settings?.map(({ title, from, to }) => <small key={title}>{title}: {from} → {to}</small>)}
-                    {result && result !== 'done' && result !== 'unconfirmed' && <small>{entry.action.startsWith('component.') ? whyComponent(result) : entry.action.startsWith('machine.') ? whyProgram(result) : /^(github|smtp|backup)\./.test(entry.action) ? whyGitHub(result === 'not_allowed' ? 'not_manage' : result) : why(result, entry.target ?? undefined)}</small>}
+                    {result && result !== 'done' && result !== 'unconfirmed' && <small>{entry.action.startsWith('component.') ? whyComponent(result) : entry.action === 'app.restart' ? whyRestart(result) : entry.action.startsWith('machine.') ? whyProgram(result) : /^(github|smtp|backup)\./.test(entry.action) ? whyGitHub(result === 'not_allowed' ? 'not_manage' : result) : why(result, entry.target ?? undefined)}</small>}
                     <small>{entry.actor ?? 'Someone'}{entry.server && ` on ${entry.server}`}</small>
                   </div>
                   <time dateTime={entry.at}>{span(entry.at, Date.parse(now))} ago<small>{utc(entry.at)}</small></time>
